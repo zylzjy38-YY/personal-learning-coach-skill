@@ -6,9 +6,9 @@
 
 | Skill | 适用范围 | 显式调用 |
 | --- | --- | --- |
-| Mathematics Learning Coach | 高等数学、线性代数、概率统计、离散数学 | `$mathematics-learning-coach` |
-| Programming Language Learning Coach | C、Python、C++、Java、Rust、C#、JavaScript | `$programming-language-learning-coach` |
-| Computer Science Learning Coach | 数据结构、计算机组成原理、操作系统、计算机网络、数据库、408 综合复习 | `$computer-science-learning-coach` |
+| 数学学习教练 | 高等数学、线性代数、概率统计、离散数学 | `$mathematics-learning-coach` |
+| 编程语言学习教练 | C、Python、C++、Java、Rust、C#、JavaScript | `$programming-language-learning-coach` |
+| 计算机专业课学习教练 | 数据结构、计算机组成原理、操作系统、计算机网络、数据库、408 综合复习 | `$computer-science-learning-coach` |
 
 三个 Skill 各自维护课程阶段、练习协议、阶段测试和证据化进度记录，边界清晰：
 

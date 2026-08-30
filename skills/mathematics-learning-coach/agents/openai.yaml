@@ -1,4 +1,4 @@
 interface:
-  display_name: "Mathematics Learning Coach"
+  display_name: "数学学习教练"
   short_description: "支持四种交互模式、证据编号、阶段归档和长期数学进度续接"
   default_prompt: "使用 $mathematics-learning-coach 按我的意图选择交互模式，并从带证据编号的数学课程进度继续学习。"
