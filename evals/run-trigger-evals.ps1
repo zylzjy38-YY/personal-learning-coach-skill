@@ -1,0 +1,134 @@
+[CmdletBinding()]
+param(
+    [string]$CasesPath = (Join-Path $PSScriptRoot 'trigger-cases.jsonl'),
+    [string]$PredictionsPath,
+    [switch]$ValidateOnly,
+    [ValidateRange(0.0, 1.0)]
+    [double]$MinimumAccuracy = 1.0
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$allowedSkills = @(
+    'mathematics-learning-coach',
+    'programming-language-learning-coach',
+    'computer-science-learning-coach',
+    '<none>'
+)
+
+function Read-JsonLines {
+    param([Parameter(Mandatory)][string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "JSONL file not found: $Path"
+    }
+
+    $items = @()
+    $lineNumber = 0
+    foreach ($line in [System.IO.File]::ReadAllLines((Resolve-Path -LiteralPath $Path))) {
+        $lineNumber++
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        try {
+            $items += $line | ConvertFrom-Json
+        } catch {
+            throw "Invalid JSON at ${Path}:$lineNumber — $($_.Exception.Message)"
+        }
+    }
+    return $items
+}
+
+function Normalize-Skill {
+    param($Value)
+
+    if ($null -eq $Value) { return '<none>' }
+    $text = ([string]$Value).Trim()
+    if ([string]::IsNullOrWhiteSpace($text) -or $text -eq 'none' -or $text -eq '<none>') {
+        return '<none>'
+    }
+    return $text
+}
+
+$cases = @(Read-JsonLines -Path $CasesPath)
+if ($cases.Count -eq 0) { throw 'Trigger case set is empty.' }
+
+$caseById = @{}
+foreach ($case in $cases) {
+    foreach ($field in @('case_id', 'prompt', 'expected_skill', 'category')) {
+        if ($case.PSObject.Properties.Name -notcontains $field) {
+            throw "Case is missing '$field': $($case | ConvertTo-Json -Compress)"
+        }
+    }
+    $caseId = [string]$case.case_id
+    if ([string]::IsNullOrWhiteSpace($caseId)) { throw 'case_id cannot be empty.' }
+    if ($caseById.ContainsKey($caseId)) { throw "Duplicate case_id: $caseId" }
+    $expected = Normalize-Skill $case.expected_skill
+    if ($allowedSkills -notcontains $expected) { throw "Invalid expected_skill in ${caseId}: $expected" }
+    if ([string]::IsNullOrWhiteSpace([string]$case.prompt)) { throw "Empty prompt in case: $caseId" }
+    $caseById[$caseId] = $case
+}
+
+Write-Host "Validated $($cases.Count) trigger cases."
+$cases | Group-Object category | Sort-Object Name | ForEach-Object {
+    Write-Host ("  {0}: {1}" -f $_.Name, $_.Count)
+}
+
+if ($ValidateOnly) { exit 0 }
+if ([string]::IsNullOrWhiteSpace($PredictionsPath)) {
+    throw 'Provide -PredictionsPath with actual target-model choices, or use -ValidateOnly for dataset validation only.'
+}
+
+$predictions = @(Read-JsonLines -Path $PredictionsPath)
+$predictionById = @{}
+foreach ($prediction in $predictions) {
+    foreach ($field in @('case_id', 'predicted_skill')) {
+        if ($prediction.PSObject.Properties.Name -notcontains $field) {
+            throw "Prediction is missing '$field': $($prediction | ConvertTo-Json -Compress)"
+        }
+    }
+    $caseId = [string]$prediction.case_id
+    if ($predictionById.ContainsKey($caseId)) { throw "Duplicate prediction for case_id: $caseId" }
+    $predicted = Normalize-Skill $prediction.predicted_skill
+    if ($allowedSkills -notcontains $predicted) { throw "Invalid predicted_skill in ${caseId}: $predicted" }
+    $predictionById[$caseId] = $predicted
+}
+
+$missing = @($caseById.Keys | Where-Object { -not $predictionById.ContainsKey($_) } | Sort-Object)
+$extra = @($predictionById.Keys | Where-Object { -not $caseById.ContainsKey($_) } | Sort-Object)
+if ($missing.Count -gt 0) { throw "Missing predictions: $($missing -join ', ')" }
+if ($extra.Count -gt 0) { throw "Unknown prediction case_ids: $($extra -join ', ')" }
+
+$results = foreach ($case in $cases) {
+    $caseId = [string]$case.case_id
+    $expected = Normalize-Skill $case.expected_skill
+    $predicted = $predictionById[$caseId]
+    [pscustomobject]@{
+        case_id = $caseId
+        category = [string]$case.category
+        expected = $expected
+        predicted = $predicted
+        correct = ($expected -eq $predicted)
+    }
+}
+
+$correctCount = @($results | Where-Object correct).Count
+$accuracy = $correctCount / $results.Count
+Write-Host ("Accuracy: {0}/{1} ({2:P2})" -f $correctCount, $results.Count, $accuracy)
+Write-Host 'Confusion counts:'
+$results | Group-Object expected, predicted | Sort-Object Name | ForEach-Object {
+    $first = $_.Group[0]
+    Write-Host ("  {0} -> {1}: {2}" -f $first.expected, $first.predicted, $_.Count)
+}
+
+$mismatches = @($results | Where-Object { -not $_.correct })
+if ($mismatches.Count -gt 0) {
+    Write-Host 'Mismatches:'
+    $mismatches | Format-Table case_id, category, expected, predicted -AutoSize
+}
+
+if ($accuracy -lt $MinimumAccuracy) {
+    Write-Error ("Accuracy {0:P2} is below required {1:P2}." -f $accuracy, $MinimumAccuracy)
+    exit 1
+}
+
+exit 0

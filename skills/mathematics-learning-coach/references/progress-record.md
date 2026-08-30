@@ -25,7 +25,10 @@
 └── mathematics/
     └── <course-slug>/
         ├── current.md
-        ├── evidence.md
+        ├── evidence/
+        │   ├── 0001-0100.md
+        │   ├── 0101-0200.md
+        │   └── ...
         ├── history.md
         └── archive/
 ```
@@ -63,7 +66,7 @@
 
 ## 当前状态
 
-`current.md` 是恢复入口，优先控制在约 4000 至 6000 字符，只保存当前有效状态和指针：
+`current.md` 是恢复入口，推荐控制在 1500 至 3000 字符，只保存当前有效状态和精确指针。超过 3000 字符时，把已结束内容移入历史或归档；阶段覆盖不得复制完整教学大纲，只保留模块名、当前状态和关键证据路径与编号。
 
 ```markdown
 # Current Learning State
@@ -79,33 +82,34 @@
 - Last updated:
 - Last history entry:
 - Next evidence number: 0012
+- Next evidence shard: evidence/0001-0100.md
 - Next assessment number: 0003
 
 ## Stage summary
 - Stage 1: passed | active | not_started — [assessment and archive pointer]
 
 ## Current coverage
-- [module]: not_started | learning | independently_demonstrated | needs_review | retention_gap
+- [module]: not_started | learning | independently_demonstrated | needs_review | retention_gap — [evidence path and ID or `none`]
 
 ## Current demonstrated abilities
-- [capability] — Evidence: EV-MATH-CALC-0011
+- [capability] — Evidence: evidence/0001-0100.md#EV-MATH-CALC-0011
 
 ## Critical prerequisites
-- [prerequisite]: verified | unknown | missing — Evidence: [ID or `none`]
+- [prerequisite]: verified | unknown | missing — Evidence: [path#ID or `none`]
 
 ## Active gaps and error patterns
-- [gap]: [next check] — Evidence: EV-MATH-CALC-0013
+- [gap]: [next check] — Evidence: evidence/0001-0100.md#EV-MATH-CALC-0013
 
 ## Latest formal assessment
 - Assessment: AS-MATH-CALC-0002
-- Evidence: EV-MATH-CALC-0020
+- Evidence: evidence/0001-0100.md#EV-MATH-CALC-0020
 - Decision:
 
 ## Next task
 - [one complete cross-session recovery task or assessment state]
 
 ## Files
-- Evidence: evidence.md
+- Evidence shards: evidence/
 - History: history.md
 - Archive: archive/
 ```
@@ -114,7 +118,9 @@
 
 ## 证据库
 
-`evidence.md` 保存可支持或限制学习结论的原子证据。编号格式为 `EV-<命名空间>-NNNN`，如 `EV-MATH-CALC-0011`；正式考核编号为 `AS-<命名空间>-NNNN`。编号按课程独立递增、永不复用。优先从 `current.md` 的 next counter 分配，并在写入前定向确认编号未占用；冲突时使用下一个空闲编号。
+`evidence/` 保存可支持或限制学习结论的原子证据，每个分片固定容纳 100 个编号：`0001-0100.md`、`0101-0200.md`、`0201-0300.md`，依此类推。编号格式为 `EV-<命名空间>-NNNN`，如 `EV-MATH-CALC-0011`；正式考核编号为 `AS-<命名空间>-NNNN`。编号按课程独立递增、永不复用。
+
+优先从 `current.md` 的 next counter 计算唯一分片：编号 1 至 100 写入 `evidence/0001-0100.md`，101 至 200 写入 `evidence/0101-0200.md`。写入前只打开目标分片并确认标题未占用；冲突时使用下一个空闲编号并同步更新 counter。所有活动引用都同时保存稳定的 `path#ID`，不得只写编号后再依赖全库搜索。
 
 每条证据使用：
 
@@ -145,7 +151,7 @@
 - [本证据不能支持的更强结论]
 
 - Status: active | resolved | superseded | legacy-claim
-- Resolved by: EV-... | none
+- Resolved by: evidence/NNNN-NNNN.md#EV-... | none
 ```
 
 `coach` 只记录用户独立部分；`scribe` 分开双方贡献，AI 代算不算用户计算能力；`answer-only` 通常只进历史，确需建证据时只能支持“已经讲解”；`exam` 仅在隔离规则未破坏时产生正式强证据。
@@ -163,7 +169,7 @@
 - Activity: lesson | practice | assessment | remediation | migration | archive
 - Interaction mode:
 - Stage and unit:
-- New evidence: EV-... | none
+- New evidence: evidence/NNNN-NNNN.md#EV-... | none
 - Assessment: AS-... | none
 - State changes:
 - Resolved gaps:
@@ -176,7 +182,7 @@
 
 ## 阶段归档
 
-阶段结束后创建 `archive/stage-<n>-closed-YYYY-MM-DD.md`，保存阶段范围、正式考试与答卷位置、当时错误、补弱与复测、代表性证据编号、最终结论及仍需保持性检查的内容。长题目、旧试卷、迁移快照和已结束材料也放入 `archive/`；核心证据仍保留在 `evidence.md`，事件索引仍保留在 `history.md`。
+阶段结束后创建 `archive/stage-<n>-closed-YYYY-MM-DD.md`，保存阶段范围、正式考试与答卷位置、当时错误、补弱与复测、代表性证据路径与编号、最终结论及仍需保持性检查的内容。长题目、旧试卷、迁移快照和已结束材料也放入 `archive/`；核心证据仍保留在原编号分片，事件索引仍保留在 `history.md`。
 
 `current.md` 只保留通过日期、考核编号和归档路径。平时不得默认读取归档；只在遗忘复现、证据冲突、阶段审计、旧评分争议或用户明确要求时定向打开。
 
@@ -186,12 +192,12 @@
 
 1. 读取 `.learning/index.md`，确定唯一课程目录；课程不明确时只问一个必要问题。
 2. 读取对应 `current.md`；同一连续会话已读且未外部变化时不重读。
-3. 只按 `current.md` 或当前任务引用的精确编号定向读取 `evidence.md` 条目。
+3. 只打开 `current.md` 或当前任务给出的证据分片，再按精确编号读取对应条目。
 4. 仅在冲突、审计、复盘或证据重建时定向读取 `history.md` 或 `archive/`。
 
-不得为分配编号或恢复课程而默认整份读取不断增长的 `evidence.md`、`history.md` 或归档。
+不得为分配编号或恢复课程而遍历全部证据分片，或默认整份读取不断增长的 `history.md` 与归档。
 
-发生实质状态变化时，尽量在一次补丁中按顺序完成：新增或更新证据 → 追加历史 → 更新当前状态及 counters → 更新索引。后一步失败时保留已写证据和历史，用它们重建当前状态；不得让 `current.md` 引用尚未存在的证据。
+发生实质状态变化时，尽量在一次补丁中按顺序完成：新增或更新目标证据分片 → 追加历史并写入 `path#ID` → 更新当前状态及 counters → 更新索引。后一步失败时保留已写证据和历史，用它们重建当前状态；不得让 `current.md` 引用尚未存在的证据。
 
 普通追问、局部澄清、用户只说“懂了”、同一道题继续、格式调整、简单工具复核和没有改变判断的作答不得写入。`Next task` 是跨会话恢复点，不是逐步日志。
 
@@ -201,12 +207,12 @@
 
 ## 旧记录无损迁移
 
-发现旧的 `mathematics-learning-progress.md`、`mathematics-learning-history.md`、`.learning/personal-learning-progress.md` 或其他旧结构时：
+发现旧的 `mathematics-learning-progress.md`、`mathematics-learning-history.md`、单文件 `evidence.md`、`.learning/personal-learning-progress.md` 或其他旧结构时：
 
 1. 先识别课程归属；不同课程内容必须拆分，无法判断时标记待确认。
 2. 保留原文件不动，并在新课程 `archive/legacy/` 创建带时间戳的完整备份；迁移后不再修改旧文件。
 3. 从最新有效信息建立 `current.md`，但不把旧结论自动当成证据。
-4. 只有能定位真实独立作答、考试、证明或复测来源的结论才创建正常 `EV-...`。
+4. 只有能定位真实独立作答、考试、证明或复测来源的结论才创建正常 `EV-...`，并按编号写入对应分片。
 5. 只有“用户说会了”的结论在当前状态标为 `unknown`；来源不明的旧结论可建 `legacy-claim`，其 `Does not prove` 必须写明不能证明独立掌握。
 6. 把旧失败、评分、提示、补弱、复测和旧 `Next task` 写入迁移历史或归档，不得删除。
 7. 核对课程、阶段、未解决缺口、考试、下一任务、证据引用和 next counters 后，才在索引中启用新目录。
@@ -215,6 +221,6 @@
 
 ## 一致性检查与不可写环境
 
-每次结构性写入或迁移后检查：索引路径存在；`current.md` 的每个肯定性能力引用现有且非 `legacy-claim` 的证据；证据编号唯一；`Resolved by` 指向现有证据；next counters 大于已用最大编号；历史引用和归档路径存在；不同课程无混写。
+每次结构性写入或迁移后检查：索引路径存在；`current.md` 不超过 3000 字符或已有压缩说明；每个肯定性能力引用现有分片中的非 `legacy-claim` 证据；编号位于正确的百条分片且全课程唯一；`Resolved by` 同时给出有效路径与编号；next counters 和 next shard 正确；历史引用和归档路径存在；不同课程无混写。
 
 平台不能持久写入时，输出可复制的 `index.md` 更新、课程四层文件内容和明确路径，并说明尚未保存。此结构只管理本地学习记录，不声称解决跨设备同步。

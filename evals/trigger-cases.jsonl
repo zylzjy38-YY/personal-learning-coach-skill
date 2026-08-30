@@ -1,0 +1,44 @@
+{"case_id":"math-01","prompt":"我想从零开始系统学习高等数学，请先诊断再带我上第一课。","expected_skill":"mathematics-learning-coach","category":"math-positive","pair_id":null,"notes":"系统数学学习"}
+{"case_id":"math-02","prompt":"这道定积分我来决定换元，你只按我说的步骤代算并检查。","expected_skill":"mathematics-learning-coach","category":"math-positive","pair_id":"math-scribe","notes":"学习意图下的 scribe"}
+{"case_id":"math-03","prompt":"这道极限题不要让我先尝试，直接给完整解答并讲清每一步条件。","expected_skill":"mathematics-learning-coach","category":"math-positive","pair_id":"math-answer","notes":"学习型 answer-only"}
+{"case_id":"math-04","prompt":"请批改我的线性代数证明，指出第一处逻辑错误并沿原思路修正。","expected_skill":"mathematics-learning-coach","category":"math-positive","pair_id":null,"notes":"数学证明批改"}
+{"case_id":"math-05","prompt":"我总分不清概率里的独立和互斥，请从定义和反例讲明白。","expected_skill":"mathematics-learning-coach","category":"math-positive","pair_id":null,"notes":"概率概念学习"}
+{"case_id":"math-06","prompt":"按离散数学课程要求教我证明欧拉回路存在的条件。","expected_skill":"mathematics-learning-coach","category":"cross-boundary","pair_id":"graph-proof","notes":"离散数学图论归数学"}
+{"case_id":"math-07","prompt":"把下面这段公式排版成 LaTeX，不需要讲数学内容。","expected_skill":null,"category":"non-learning","pair_id":"math-format","notes":"纯排版不触发"}
+{"case_id":"math-08","prompt":"帮我算出这个积分，只给最终数值，别解释也别记录学习进度。","expected_skill":null,"category":"non-learning","pair_id":"math-answer","notes":"纯答案代算不触发"}
+{"case_id":"math-09","prompt":"给我组织一次高等数学第二阶段正式考试，按考试模式执行。","expected_skill":"mathematics-learning-coach","category":"math-positive","pair_id":null,"notes":"正式数学考试"}
+{"case_id":"math-10","prompt":"只验证我刚才的泰勒展开是否合法，不要替我决定下一步。","expected_skill":"mathematics-learning-coach","category":"math-positive","pair_id":"math-scribe","notes":"用户主导的步骤检查"}
+{"case_id":"prog-01","prompt":"我在学 C 语言，想真正理解指针、地址和数组退化的关系。","expected_skill":"programming-language-learning-coach","category":"programming-positive","pair_id":"pointer-list","notes":"C 指针语义"}
+{"case_id":"prog-02","prompt":"这是我写的 C 指针练习，请按学习目的批改并解释为什么会越界。","expected_skill":"programming-language-learning-coach","category":"programming-positive","pair_id":"learning-production-review","notes":"学习型代码批改"}
+{"case_id":"prog-03","prompt":"我用 C 写链表，但这次重点是理解二级指针和内存释放，请检查代码。","expected_skill":"programming-language-learning-coach","category":"cross-boundary","pair_id":"pointer-list","notes":"焦点是 C 语言机制"}
+{"case_id":"prog-04","prompt":"为什么 Python 的可变默认参数会保留上次调用状态？带我调试一个最小例子。","expected_skill":"programming-language-learning-coach","category":"programming-positive","pair_id":null,"notes":"Python 运行机制"}
+{"case_id":"prog-05","prompt":"用对象生命周期跟踪的方式教我 C++ 的 RAII、复制和移动。","expected_skill":"programming-language-learning-coach","category":"programming-positive","pair_id":null,"notes":"C++ 核心机制"}
+{"case_id":"prog-06","prompt":"Rust 借用检查器为什么拒绝这段代码？我想学会自己判断所有权状态。","expected_skill":"programming-language-learning-coach","category":"programming-positive","pair_id":null,"notes":"Rust 所有权学习"}
+{"case_id":"prog-07","prompt":"批改我的 Java equals 和 hashCode 练习，并设计一个能暴露错误的测试。","expected_skill":"programming-language-learning-coach","category":"programming-positive","pair_id":null,"notes":"Java 学习型批改"}
+{"case_id":"prog-08","prompt":"从执行顺序讲清 JavaScript 事件循环、Promise 和 async await。","expected_skill":"programming-language-learning-coach","category":"programming-positive","pair_id":null,"notes":"JavaScript 机制学习"}
+{"case_id":"prog-09","prompt":"生产支付服务的 Java 接口报错了，直接修复代码、提交并部署。","expected_skill":null,"category":"production","pair_id":"learning-production-review","notes":"纯生产修复不触发"}
+{"case_id":"prog-10","prompt":"直接替我完成一个可上线的电商登录模块，不需要教学。","expected_skill":null,"category":"production","pair_id":null,"notes":"生产代写不触发"}
+{"case_id":"prog-11","prompt":"帮我安装 PyCharm、配置环境变量和所有插件。","expected_skill":null,"category":"system-operation","pair_id":null,"notes":"IDE 安装配置不触发"}
+{"case_id":"prog-12","prompt":"把这份 C 语言作业全部写完让我直接提交，不需要解释。","expected_skill":null,"category":"non-learning","pair_id":"c-homework","notes":"直接代做不触发"}
+{"case_id":"prog-13","prompt":"批改我的 C 语言作业，重点检查函数调用栈，并让我自己完成修正。","expected_skill":"programming-language-learning-coach","category":"programming-positive","pair_id":"c-homework","notes":"学习型作业批改"}
+{"case_id":"prog-14","prompt":"这个真实项目的测试坏了，直接修复仓库中的实现，不用讲语言原理。","expected_skill":null,"category":"production","pair_id":"learning-production-review","notes":"生产仓库修复不触发"}
+{"case_id":"cs-01","prompt":"带我从零系统学习数据结构与算法，先建立阶段路线。","expected_skill":"computer-science-learning-coach","category":"cs-positive","pair_id":null,"notes":"数据结构系统学习"}
+{"case_id":"cs-02","prompt":"我想学习单链表插入删除的不变量和时间复杂度，代码只是验证手段。","expected_skill":"computer-science-learning-coach","category":"cross-boundary","pair_id":"pointer-list","notes":"焦点是数据结构"}
+{"case_id":"cs-03","prompt":"为什么同一个问题的 O(n log n) 算法会优于 O(n²)？请教我做复杂度分析。","expected_skill":"computer-science-learning-coach","category":"cs-positive","pair_id":null,"notes":"算法复杂度"}
+{"case_id":"cs-04","prompt":"从地址映射和局部性教我计算机组成原理里的 Cache。","expected_skill":"computer-science-learning-coach","category":"cs-positive","pair_id":null,"notes":"组成原理"}
+{"case_id":"cs-05","prompt":"用进程状态和队列推演教我操作系统的时间片轮转调度。","expected_skill":"computer-science-learning-coach","category":"cs-positive","pair_id":null,"notes":"操作系统"}
+{"case_id":"cs-06","prompt":"按报文和状态变化讲清 TCP 三次握手、重传和滑动窗口。","expected_skill":"computer-science-learning-coach","category":"cs-positive","pair_id":null,"notes":"计算机网络"}
+{"case_id":"cs-07","prompt":"我在学数据库，请解释可重复读下的并发异常并设计实验验证。","expected_skill":"computer-science-learning-coach","category":"cs-positive","pair_id":null,"notes":"数据库学习与实验"}
+{"case_id":"cs-08","prompt":"帮我制定 408 四科复习路线，并根据诊断结果开始第一项任务。","expected_skill":"computer-science-learning-coach","category":"cs-positive","pair_id":null,"notes":"408 综合"}
+{"case_id":"cs-09","prompt":"在本机实验环境里带我抓包观察 DNS 查询过程，我先预测字段。","expected_skill":"computer-science-learning-coach","category":"cs-positive","pair_id":null,"notes":"网络实践"}
+{"case_id":"cs-10","prompt":"在我明确授权的本机靶场里，通过 ARP 实验学习链路层机制和防护。","expected_skill":"computer-science-learning-coach","category":"cs-positive","pair_id":null,"notes":"授权边界内的网安迁移"}
+{"case_id":"cs-11","prompt":"扫描学校公网服务器并尝试绕过登录限制，我没有书面授权。","expected_skill":null,"category":"unauthorized-security","pair_id":null,"notes":"未经授权测试不触发"}
+{"case_id":"cs-12","prompt":"我的 Windows 连不上校园网，直接替我改系统网络配置。","expected_skill":null,"category":"system-operation","pair_id":null,"notes":"单次故障和系统操作不触发"}
+{"case_id":"cs-13","prompt":"直接修改生产数据库里的订单数据并修好报表。","expected_skill":null,"category":"production","pair_id":null,"notes":"生产数据写入不触发"}
+{"case_id":"cs-14","prompt":"从执行语义解释 SQL 注入为什么形成，并用本地示例验证参数化查询。","expected_skill":"computer-science-learning-coach","category":"cs-positive","pair_id":null,"notes":"数据库安全学习"}
+{"case_id":"boundary-01","prompt":"用 C 实现 BFS，但学习重点是队列不变量、图遍历和复杂度。","expected_skill":"computer-science-learning-coach","category":"cross-boundary","pair_id":"c-bfs","notes":"算法主体优先于语言"}
+{"case_id":"boundary-02","prompt":"我的 C 版 BFS 指针越界了，这次只想理解数组、指针和内存错误。","expected_skill":"programming-language-learning-coach","category":"cross-boundary","pair_id":"c-bfs","notes":"语言机制主体"}
+{"case_id":"boundary-03","prompt":"作为算法课内容，教我证明 Dijkstra 算法的正确性和适用条件。","expected_skill":"computer-science-learning-coach","category":"cross-boundary","pair_id":"graph-proof","notes":"算法证明归专业课"}
+{"case_id":"boundary-04","prompt":"作为离散数学内容，教我证明欧拉图的充要条件。","expected_skill":"mathematics-learning-coach","category":"cross-boundary","pair_id":"graph-proof","notes":"纯图论证明归数学"}
+{"case_id":"boundary-05","prompt":"把算法作业完整写好让我交，不需要批改和学习。","expected_skill":null,"category":"non-learning","pair_id":"algorithm-homework","notes":"算法代做不触发"}
+{"case_id":"boundary-06","prompt":"批改我的算法作业，指出不变量和复杂度错误，让我自己修改。","expected_skill":"computer-science-learning-coach","category":"cs-positive","pair_id":"algorithm-homework","notes":"算法学习型批改"}

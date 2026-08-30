@@ -82,6 +82,31 @@ Codex 通常会自动检测 Skill 变化；如果没有出现，重启 Codex。
 
 Skill 也可以在请求与其 `description` 匹配时被隐式调用。显式调用更适合第一次使用或需要明确指定教学教练的场景。
 
+## 触发评测
+
+[`evals/trigger-cases.jsonl`](evals/trigger-cases.jsonl) 保存数学、编程语言、计算机专业课和不应触发四类期望结果，并使用成对案例检查 C 指针与链表、语言机制与算法主体、学习型批改与生产修复等边界。
+
+先检查数据集结构：
+
+```powershell
+pwsh ./evals/run-trigger-evals.ps1 -ValidateOnly
+```
+
+真实触发评测需要由目标 Codex 或模型对每个 prompt 产生 predictions JSONL：
+
+```json
+{"case_id":"prog-01","predicted_skill":"programming-language-learning-coach"}
+{"case_id":"prog-09","predicted_skill":null}
+```
+
+然后评分：
+
+```powershell
+pwsh ./evals/run-trigger-evals.ps1 -PredictionsPath ./predictions.jsonl -MinimumAccuracy 0.95
+```
+
+`-ValidateOnly` 只能证明数据集格式正确，不能证明模型路由正确。OpenAI 提供通用 [Evals API](https://developers.openai.com/api/reference/java/resources/evals/methods/create) 来运行模型评测，但当前官方 Skills API 文档没有给出直接返回 Codex 本地 Skill 触发选择的专用评测端点；因此必须从实际目标环境采集选择结果，不能用期望标签替代预测。
+
 ## 进度与数据
 
 这些 Skill 只包含教学与进度协议，不包含个人学习记录。实际进度由使用者在自己的学习项目中保存，不应提交到本仓库。
@@ -96,7 +121,7 @@ Skill 也可以在请求与其 `description` 匹配时被隐式调用。显式�
 `-- computer-science/<subject>/
 ```
 
-每门课程目录使用 `current.md`、`evidence.md`、`history.md` 和 `archive/` 四层结构。肯定性掌握结论必须引用证据编号，证据需区分学习者与 AI 的贡献；已解决的失败保留原记录并由后续证据关闭。该结构减少长期恢复时的上下文占用，但不提供跨设备同步。
+每门课程目录使用 `current.md`、分片式 `evidence/`、`history.md` 和 `archive/` 四层结构。`current.md` 推荐保持在 1500～3000 字符；证据按每 100 条一个文件分片，并用稳定的 `path#ID` 精确引用。肯定性掌握结论必须引用证据，证据需区分学习者与 AI 的贡献；已解决的失败保留原记录并由后续证据关闭。该结构减少长期恢复时的上下文占用，但不提供跨设备同步。
 
 ## 兼容性说明
 
