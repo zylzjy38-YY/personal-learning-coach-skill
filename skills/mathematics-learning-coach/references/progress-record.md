@@ -1,90 +1,220 @@
-# 数学学习进度记录
+# 数学课程四层进度与证据档案
 
-长期数学课程且平台允许文件读写时，将进度保存在当前学习项目的：
+本文件是数学进度创建、读取、写入、归档、迁移和恢复的唯一权威来源。不得从本文件继续加载其他参考。目标是让当前结论可快速恢复、可追溯到证据，并永久保留失败与修复过程。
+
+## 目录
+
+- [目录与课程代码](#目录与课程代码)
+- [课程总索引](#课程总索引)
+- [当前状态](#当前状态)
+- [证据库](#证据库)
+- [学习历史](#学习历史)
+- [阶段归档](#阶段归档)
+- [读取与写入顺序](#读取与写入顺序)
+- [正式考试](#正式考试)
+- [旧记录无损迁移](#旧记录无损迁移)
+- [一致性检查与不可写环境](#一致性检查与不可写环境)
+
+## 目录与课程代码
+
+进度属于具体学习项目，不写入 Skill 安装目录。统一使用：
 
 ```text
-.learning/mathematics-learning-progress.md
+.learning/
+├── index.md
+└── mathematics/
+    └── <course-slug>/
+        ├── current.md
+        ├── evidence.md
+        ├── history.md
+        └── archive/
 ```
 
-不要把进度文件写进 Skill 安装目录。Skill 是可复用规则，进度属于具体课程或会话。
+固定课程映射：
 
-## 恢复与旧记录迁移
+| 课程 | course-slug | 证据命名空间 |
+| --- | --- | --- |
+| 高等数学、数学分析基础 | `calculus` | `MATH-CALC` |
+| 线性代数 | `linear-algebra` | `MATH-LA` |
+| 概率统计 | `probability-statistics` | `MATH-PROB` |
+| 离散数学 | `discrete-mathematics` | `MATH-DM` |
 
-按以下顺序恢复：
+不得把不同数学课程写入同一目录；跨课程能力只能分别引用各自证据。
 
-1. 当前会话可用历史与摘要中的可验证学习证据；
-2. `.learning/mathematics-learning-progress.md`；
-3. 旧 `.learning/personal-learning-progress.md`。
+## 课程总索引
 
-旧文件内容明确属于数学课程时：
-
-- 新文件不存在：把有效记录复制并规范化到新格式，保留旧文件作为备份，不移动、不删除。
-- 新旧文件同时存在：按记录日期、独立作答证据和当前表现合并；保留仍有效的失败、补弱和复测历史。
-- 旧文件混有其他学科内容：只迁移能够明确归属数学课程的记录，无法判断的内容标为待确认，不猜测归属。
-- 只有会话历史而没有进度文件：根据当前可用历史建立新文件，并把无法验证的陈述标为 `unknown`。
-
-会话历史与文件冲突时不静默覆盖，以当前独立作答验证。平台不能读写文件时，在会话结束时给出可复制的同格式摘要，并说明尚未持久保存。
-
-## 记录格式
+`.learning/index.md` 只登记课程，不保存详细学习内容。每个条目至少包含 `Course ID`、类别、课程名、相对路径、当前阶段、当前单元和最后更新时间。更新数学条目时保留编程语言和计算机专业课条目。
 
 ```markdown
-# Mathematics Learning Progress
+# Learning Index
 
-- Subject:
+## Active courses
+
+- Course ID: MATH-CALC
+  - Category: Mathematics
+  - Subject: 高等数学
+  - Path: mathematics/calculus/
+  - Current stage: 2
+  - Current unit: 换元积分
+  - Last updated: 2026-08-30
+```
+
+课程暂停或结束时可移入 `Inactive courses`，不得删除条目。只有课程阶段、单元、活跃状态或时间实质变化时才更新索引。
+
+## 当前状态
+
+`current.md` 是恢复入口，优先控制在约 4000 至 6000 字符，只保存当前有效状态和指针：
+
+```markdown
+# Current Learning State
+
+- Course ID: MATH-CALC
+- Subject: 高等数学
 - Course goal:
 - Textbook or syllabus:
 - Target examination or competition:
+- Default interaction mode: coach
 - Current primary stage: 1 | 2 | 3 | 4 | 5
 - Current unit:
 - Last updated:
+- Last history entry:
+- Next evidence number: 0012
+- Next assessment number: 0003
 
-## Stage map
-- Stage 1 scope:
-- Stage 2 scope:
-- Stage 3 scope:
-- Stage 4 scope:
-- Stage 5 scope:
+## Stage summary
+- Stage 1: passed | active | not_started — [assessment and archive pointer]
 
-## Current stage coverage
-- [核心模块]: not_started | learning | independently_demonstrated
+## Current coverage
+- [module]: not_started | learning | independently_demonstrated | needs_review | retention_gap
 
-## Prerequisite status
-- [前置知识]: verified | unknown | missing — [证据或待确认方式]
+## Current demonstrated abilities
+- [capability] — Evidence: EV-MATH-CALC-0011
 
-## Prerequisite remediation
-- [前置知识]: [补讲范围、检查结果、返回主线的位置]
+## Critical prerequisites
+- [prerequisite]: verified | unknown | missing — Evidence: [ID or `none`]
 
-## Demonstrated mastery
-- [知识点]: [独立解释、计算、推导、证明或迁移证据]
+## Active gaps and error patterns
+- [gap]: [next check] — Evidence: EV-MATH-CALC-0013
 
-## In progress
-- [知识点]: [当前缺口或所需提示级别]
-
-## Confirmed error patterns
-- [错误类型]: [学习者确认的原因和防错检查]
-
-## Methods already used
-- [方法]: [成立条件、适用范围与掌握程度]
-
-## Stage-gate history
-- [日期 / 阶段]: [总分、各模块结果、提示使用、结论]
-
-## Remediation plan
-- [薄弱模块]: [补讲、针对练习、复测条件]
+## Latest formal assessment
+- Assessment: AS-MATH-CALC-0002
+- Evidence: EV-MATH-CALC-0020
+- Decision:
 
 ## Next task
-- [平时训练：下一道复杂题、下一组基础题或下一学习目标；正式晋级测试：整份试卷及交卷状态]
+- [one complete cross-session recovery task or assessment state]
+
+## Files
+- Evidence: evidence.md
+- History: history.md
+- Archive: archive/
 ```
 
-## 更新纪律
+每项“已掌握、能独立完成、已稳定迁移”等肯定性能力结论必须引用至少一条有效 `EV-...`。不能用历史条目、AI 讲解、用户自评或无来源旧结论替代证据。已解决错误和旧任务从当前状态移除，但原证据与历史不得删除。
 
-- 只记录由独立作答、解释、推导、证明、验证或迁移题证明的掌握，不记录空泛的“已了解”。
-- 记录新知识实际依赖的前置知识及状态；“讲过”“看过”或学习者自称会用不能直接记为 `verified`。
-- 学习者指出未学过某项前置知识时，将原假设改为 `missing`，记录补讲、检查结果和返回主线的位置。
-- 错因必须来自学习者说明或可观察步骤，不猜测心理原因。
-- 平时训练保存下一道复杂题或下一组基础题的完整目标，不提前写答案或提示。
-- 正式晋级测试开始前保存整份试卷、覆盖表、时限、资料规则和评分标准。
-- 分批收到答卷时只记录已收题号、缺页或无法辨认处；明确交卷前不写逐题得分、答案或补弱提示。
-- 阶段测试保存覆盖表、评分证据和独立完成情况，不能只写“通过”或“未通过”。
-- 阶段未通过时保留原结果，记录补弱和复测，不删除失败记录制造连续进步。
-- 每次只做小幅更新，保留仍有效的历史信息。
+## 证据库
+
+`evidence.md` 保存可支持或限制学习结论的原子证据。编号格式为 `EV-<命名空间>-NNNN`，如 `EV-MATH-CALC-0011`；正式考核编号为 `AS-<命名空间>-NNNN`。编号按课程独立递增、永不复用。优先从 `current.md` 的 next counter 分配，并在写入前定向确认编号未占用；冲突时使用下一个空闲编号。
+
+每条证据使用：
+
+```markdown
+## EV-MATH-CALC-0011
+
+- Date:
+- Task:
+- Mode: coach | scribe | answer-only | exam
+- Conditions: [限时、资料、计算器、独立性等]
+- Assessment: AS-MATH-CALC-0002 | none
+- Artifact: [答卷、图片、文件或 `conversation-only`]
+- Hint level: 0-6 | not_applicable
+
+### User contribution
+- [用户实际提出、解释、推导、计算、证明或验证的部分]
+
+### Assistant contribution
+- [AI 讲解、提示、代写、代算或工具复核的部分]
+
+### Result
+- [可观察结果]
+
+### Supports
+- [本证据足以支持的最小能力结论]
+
+### Does not prove
+- [本证据不能支持的更强结论]
+
+- Status: active | resolved | superseded | legacy-claim
+- Resolved by: EV-... | none
+```
+
+`coach` 只记录用户独立部分；`scribe` 分开双方贡献，AI 代算不算用户计算能力；`answer-only` 通常只进历史，确需建证据时只能支持“已经讲解”；`exam` 仅在隔离规则未破坏时产生正式强证据。
+
+失败证据不得删除。缺口修复后把原证据状态改为 `resolved` 并填写新证据编号，同时在历史追加修复事件。证据记录本身有误时标为 `superseded` 并指向更正证据，不静默改写成相反事实。
+
+## 学习历史
+
+`history.md` 按时间追加事件，回答“发生了什么”，不承担当前状态或完整证据职责：
+
+```markdown
+## 2026-08-30-01
+
+- Date:
+- Activity: lesson | practice | assessment | remediation | migration | archive
+- Interaction mode:
+- Stage and unit:
+- New evidence: EV-... | none
+- Assessment: AS-... | none
+- State changes:
+- Resolved gaps:
+- Remaining gaps:
+- Archive created: archive/... | none
+- Next task:
+```
+
+同一天多次检查点使用递增序号。历史只追加；纠正旧结论时追加新事件并引用相关证据，不删除失败、旧评分或旧决定。
+
+## 阶段归档
+
+阶段结束后创建 `archive/stage-<n>-closed-YYYY-MM-DD.md`，保存阶段范围、正式考试与答卷位置、当时错误、补弱与复测、代表性证据编号、最终结论及仍需保持性检查的内容。长题目、旧试卷、迁移快照和已结束材料也放入 `archive/`；核心证据仍保留在 `evidence.md`，事件索引仍保留在 `history.md`。
+
+`current.md` 只保留通过日期、考核编号和归档路径。平时不得默认读取归档；只在遗忘复现、证据冲突、阶段审计、旧评分争议或用户明确要求时定向打开。
+
+## 读取与写入顺序
+
+新对话或跨会话恢复按以下顺序：
+
+1. 读取 `.learning/index.md`，确定唯一课程目录；课程不明确时只问一个必要问题。
+2. 读取对应 `current.md`；同一连续会话已读且未外部变化时不重读。
+3. 只按 `current.md` 或当前任务引用的精确编号定向读取 `evidence.md` 条目。
+4. 仅在冲突、审计、复盘或证据重建时定向读取 `history.md` 或 `archive/`。
+
+不得为分配编号或恢复课程而默认整份读取不断增长的 `evidence.md`、`history.md` 或归档。
+
+发生实质状态变化时，尽量在一次补丁中按顺序完成：新增或更新证据 → 追加历史 → 更新当前状态及 counters → 更新索引。后一步失败时保留已写证据和历史，用它们重建当前状态；不得让 `current.md` 引用尚未存在的证据。
+
+普通追问、局部澄清、用户只说“懂了”、同一道题继续、格式调整、简单工具复核和没有改变判断的作答不得写入。`Next task` 是跨会话恢复点，不是逐步日志。
+
+## 正式考试
+
+发卷前分配 `AS-...`，在 `current.md` 保存范围、规则和等待交卷状态，在历史追加发卷事件。明确交卷后统一评分，为整体结论及关键模块创建相应 `EV-...`，再更新阶段决定。阶段关闭时把完整试卷、答卷、评分、补弱和复测整理进归档；未完成或被中止的考试保留历史，但不得形成通过证据。
+
+## 旧记录无损迁移
+
+发现旧的 `mathematics-learning-progress.md`、`mathematics-learning-history.md`、`.learning/personal-learning-progress.md` 或其他旧结构时：
+
+1. 先识别课程归属；不同课程内容必须拆分，无法判断时标记待确认。
+2. 保留原文件不动，并在新课程 `archive/legacy/` 创建带时间戳的完整备份；迁移后不再修改旧文件。
+3. 从最新有效信息建立 `current.md`，但不把旧结论自动当成证据。
+4. 只有能定位真实独立作答、考试、证明或复测来源的结论才创建正常 `EV-...`。
+5. 只有“用户说会了”的结论在当前状态标为 `unknown`；来源不明的旧结论可建 `legacy-claim`，其 `Does not prove` 必须写明不能证明独立掌握。
+6. 把旧失败、评分、提示、补弱、复测和旧 `Next task` 写入迁移历史或归档，不得删除。
+7. 核对课程、阶段、未解决缺口、考试、下一任务、证据引用和 next counters 后，才在索引中启用新目录。
+
+迁移不得覆盖、移动或删除旧文件，不得为了填满新模板而伪造日期、任务、贡献、提示、结果或证据编号。
+
+## 一致性检查与不可写环境
+
+每次结构性写入或迁移后检查：索引路径存在；`current.md` 的每个肯定性能力引用现有且非 `legacy-claim` 的证据；证据编号唯一；`Resolved by` 指向现有证据；next counters 大于已用最大编号；历史引用和归档路径存在；不同课程无混写。
+
+平台不能持久写入时，输出可复制的 `index.md` 更新、课程四层文件内容和明确路径，并说明尚未保存。此结构只管理本地学习记录，不声称解决跨设备同步。

@@ -1,6 +1,6 @@
 # Learning Coach Skills
 
-三个面向长期系统学习的中文 Agent Skills，分别覆盖数学、编程语言和计算机专业课。它们强调严格判断、循序推进、真实验证和可续接的学习记录，不以学习时长或主观自评代替掌握证据。
+三个面向长期系统学习的中文 Agent Skills，分别覆盖数学、编程语言和计算机专业课。它们强调严格判断、循序推进、真实验证和可续接的学习记录，不以学习时长或主观自评代替掌握证据，并支持 `coach`、`scribe`、`answer-only`、`exam` 四种交互模式。
 
 ## 包含的 Skills
 
@@ -10,7 +10,7 @@
 | Programming Language Learning Coach | C、Python、C++、Java、Rust、C#、JavaScript | `$programming-language-learning-coach` |
 | Computer Science Learning Coach | 数据结构、计算机组成原理、操作系统、计算机网络、数据库、408 综合复习 | `$computer-science-learning-coach` |
 
-三个 Skill 各自维护课程阶段、练习协议、阶段测试和进度记录，边界清晰：
+三个 Skill 各自维护课程阶段、练习协议、阶段测试和证据化进度记录，边界清晰：
 
 - 数学 Skill 处理定义、推导、证明、计算和数学考试复习。
 - 编程语言 Skill 处理语法、运行机制、代码批改、调试和工程实践。
@@ -84,7 +84,19 @@ Skill 也可以在请求与其 `description` 匹配时被隐式调用。显式�
 
 ## 进度与数据
 
-这些 Skill 只包含教学协议和空白进度模板，不包含个人学习记录。实际进度由使用者在自己的学习项目中保存，不应提交到本仓库。
+这些 Skill 只包含教学与进度协议，不包含个人学习记录。实际进度由使用者在自己的学习项目中保存，不应提交到本仓库。
+
+长期记录统一放在学习项目的 `.learning/` 中：
+
+```text
+.learning/
+|-- index.md
+|-- mathematics/<course>/
+|-- programming/<language>/
+`-- computer-science/<subject>/
+```
+
+每门课程目录使用 `current.md`、`evidence.md`、`history.md` 和 `archive/` 四层结构。肯定性掌握结论必须引用证据编号，证据需区分学习者与 AI 的贡献；已解决的失败保留原记录并由后续证据关闭。该结构减少长期恢复时的上下文占用，但不提供跨设备同步。
 
 ## 兼容性说明
 

@@ -1,4 +1,4 @@
 interface:
   display_name: "Mathematics Learning Coach"
-  short_description: "从前置知识检查到严格推导、习题批改和长期数学进度续接"
-  default_prompt: "使用 $mathematics-learning-coach 从已验证的前置知识继续我的数学课程，保留既有进度，并安排严谨推导和针对性练习。"
+  short_description: "支持四种交互模式、证据编号、阶段归档和长期数学进度续接"
+  default_prompt: "使用 $mathematics-learning-coach 按我的意图选择交互模式，并从带证据编号的数学课程进度继续学习。"

@@ -1,142 +1,223 @@
-# 阶段测试与分语言进度
+# 编程语言四层进度与证据档案
 
-## 进度文件
+本文件是编程语言进度创建、读取、写入、归档、迁移和恢复的唯一权威来源。不得从本文件继续加载其他参考。目标是让每门语言的当前结论可快速恢复、可追溯到运行与独立证据，并保留失败、调试和修复过程。
 
-长期课程且平台允许文件读写时，使用：
+## 目录
+
+- [目录与语言代码](#目录与语言代码)
+- [课程总索引](#课程总索引)
+- [当前状态](#当前状态)
+- [证据库](#证据库)
+- [学习历史](#学习历史)
+- [阶段归档](#阶段归档)
+- [读取与写入顺序](#读取与写入顺序)
+- [正式考试与项目验收](#正式考试与项目验收)
+- [旧记录无损迁移](#旧记录无损迁移)
+- [一致性检查与不可写环境](#一致性检查与不可写环境)
+
+## 目录与语言代码
+
+进度属于具体学习项目，不写入 Skill 安装目录。统一使用：
 
 ```text
-.learning/programming-language-<language-slug>-progress.md
+.learning/
+├── index.md
+└── programming/
+    └── <language-slug>/
+        ├── current.md
+        ├── evidence.md
+        ├── history.md
+        └── archive/
 ```
 
-固定 slug：
+固定语言映射：
 
-- C：`c`
-- Python：`python`
-- C++：`cpp`
-- Java：`java`
-- Rust：`rust`
-- C#：`csharp`
-- JavaScript：`javascript`
+| 语言 | language-slug | 证据命名空间 |
+| --- | --- | --- |
+| C | `c` | `PROG-C` |
+| Python | `python` | `PROG-PY` |
+| C++ | `cpp` | `PROG-CPP` |
+| Java | `java` | `PROG-JAVA` |
+| Rust | `rust` | `PROG-RUST` |
+| C# | `csharp` | `PROG-CSHARP` |
+| JavaScript | `javascript` | `PROG-JS` |
 
-当前主线语言对应：
+每门语言独立定级、编号和归档。跨语言经历可以作为待复核前置线索，不能直接写成当前语言的掌握证据。
 
-```text
-.learning/programming-language-c-progress.md
-.learning/programming-language-python-progress.md
-.learning/programming-language-cpp-progress.md
-.learning/programming-language-java-progress.md
-```
+## 课程总索引
 
-每门语言单独保存，不把多个语言的阶段结论写进同一文件。进度属于具体课程，不写进 Skill 安装目录。
-
-## 恢复与兼容
-
-1. 先从当前会话可用历史与摘要恢复证据。
-2. 再读取当前语言的进度文件。
-3. 若发现旧 `.learning/personal-learning-progress.md`，只迁移明确属于当前语言的记录；新文件不存在时复制并规范化，新旧同时存在时按日期和证据合并。
-4. 保留旧文件作为备份，不移动、不删除。混合或无法判断的记录标为待确认，不猜测归属。
-5. 会话与文件冲突时保留两边证据，以当前独立任务复核。
-
-## 记录格式
+`.learning/index.md` 只登记课程，不保存详细学习内容。每个条目至少包含 `Course ID`、类别、语言、相对路径、当前阶段、当前单元和最后更新时间。更新编程条目时保留数学和计算机专业课条目。
 
 ```markdown
-# Programming Language Learning Progress
+# Learning Index
 
-- Language:
-- Language version:
-- Route: systems_and_resource | managed_static | dynamic_high_level
-- Priority: first | second | extension
-- IDE and version:
-- Compiler / interpreter / runtime:
-- Build and dependency tools:
+## Active courses
+
+- Course ID: PROG-C
+  - Category: Programming
+  - Subject: C
+  - Path: programming/c/
+  - Current stage: 1
+  - Current unit: 函数与数组
+  - Last updated: 2026-08-30
+```
+
+课程暂停或结束时可移入 `Inactive courses`，不得删除条目。只有课程阶段、单元、活跃状态或时间实质变化时才更新索引。
+
+## 当前状态
+
+`current.md` 是恢复入口，优先控制在约 4000 至 6000 字符，只保存当前有效状态和指针：
+
+```markdown
+# Current Learning State
+
+- Course ID: PROG-C
+- Language / version:
+- Route / IDE / toolchain:
 - Course goal:
+- Default interaction mode: coach
 - Current stage: 1 | 2 | 3 | 4 | 5 | 6
 - Current unit:
 - Last updated:
+- Last history entry:
+- Next evidence number: 0007
+- Next assessment number: 0002
 
-## Stage coverage
-- [核心能力]: not_started | introduced | practicing | independently_demonstrated | needs_review
+## Stage summary
+- Stage 1: passed | active | not_started — [assessment and archive pointer]
 
-## Prerequisites
-- [前置知识]: verified | unknown | missing — [证据或检查方式]
+## Current coverage
+- [capability]: not_started | introduced | practicing | independently_demonstrated | needs_review
 
-## Demonstrated mastery
-- [能力]: [独立实现、解释、调试、测试或迁移证据]
+## Current demonstrated abilities
+- [capability] — Evidence: EV-PROG-C-0006
 
-## Projects and artifacts
-- [项目]: [功能、运行环境、测试、独立完成情况]
+## Critical prerequisites
+- [prerequisite]: verified | unknown | missing — Evidence: [ID or `none`]
 
-## Diagnosed failures
-- [故障]: [复现、调用栈、根因、最小修复、回归测试]
+## Active gaps and error patterns
+- [gap]: [next check] — Evidence: EV-PROG-C-0005
 
-## Incidental technical English
-- [术语或阅读能力]: [出现语境、中文理解、后续独立识别证据]
+## Current projects and artifacts
+- [artifact and state] — Evidence: EV-PROG-C-0004
 
-## Confirmed error patterns
-- [错误模式]: [可观察原因和防错检查]
-
-## Hint history
-- [任务]: [最高提示等级及是否需要独立复测]
-
-## Stage-gate history
-- [日期 / 阶段]: [覆盖、得分、核心项、提示、结论]
-
-## Remediation plan
-- [薄弱项]: [补讲、练习和复测条件]
+## Latest formal assessment
+- Assessment: AS-PROG-C-0001
+- Evidence: EV-PROG-C-0006
+- Decision:
 
 ## Next task
-- [下一项完整任务]
+- [one complete cross-session recovery task or assessment state]
+
+## Files
+- Evidence: evidence.md
+- History: history.md
+- Archive: archive/
 ```
 
-只记录由独立实现、解释、编译或运行、调试、测试和迁移证明的掌握。失败、补弱和复测历史不得删除。
+每项“已掌握、能独立实现、能独立调试、项目已通过、已稳定迁移”等肯定性结论必须引用至少一条有效 `EV-...`。不能用 AI 生成的代码、用户自评、只成功运行一次或无来源旧结论替代证据。
 
-技术英语记录只用于低频复现和观察阅读进步，不建立独立阶段、不计入编程测试得分，也不能阻止编程晋级。
+## 证据库
 
-## 正式阶段测试
+`evidence.md` 保存可支持或限制学习结论的原子证据。编号格式为 `EV-<命名空间>-NNNN`，如 `EV-PROG-C-0006`；正式考核编号为 `AS-<命名空间>-NNNN`。编号按语言独立递增、永不复用。优先从 `current.md` 的 next counter 分配，并在写入前定向确认编号未占用；冲突时使用下一个空闲编号。
 
-开始时一次发布完整任务、范围、环境、时限、资料规则、评分标准和交卷方式。学习者可以分批提交文件，但明确交卷前只确认收件、缺失文件和环境问题，不逐段批改或提供实质性提示。
+```markdown
+## EV-PROG-C-0006
 
-晋级必须同时满足：
+- Date:
+- Task:
+- Mode: coach | scribe | answer-only | exam
+- Conditions: [限时、资料、联网、IDE、编译器、运行时和独立性]
+- Assessment: AS-PROG-C-0001 | none
+- Artifact: [源码、测试、输出、调用栈、提交文件或 `conversation-only`]
+- Hint level: 0-6 | not_applicable
 
-- 总分至少 80 分；
-- 每项核心能力至少 70%；
-- 至少一个未见迁移任务独立完成；
-- 不存在未纠正的基础机制错误；
-- 核心任务未依赖超过一级提示；
-- 程序经过实际编译或运行和有效测试。
+### User contribution
+- [用户实际完成的需求判断、设计、代码、调试、测试或维护]
 
-根据阶段调整题型，但不能为了晋级在测试后降低门槛。
+### Assistant contribution
+- [AI 讲解、提示、代写、代改、代跑、代测或工具复核]
 
-## 各阶段考核
+### Result
+- [实际编译、运行、测试及边界结果]
 
-### 第一阶段
+### Supports
+- [本证据足以支持的最小能力结论]
 
-一个未见控制台需求、基础输入校验、核心语法解释和基础故障修复。不使用冷僻语法问答替代程序。
+### Does not prove
+- [本证据不能支持的更强结论]
 
-### 第二阶段
+- Status: active | resolved | superseded | legacy-claim
+- Resolved by: EV-... | none
+```
 
-重构一个混乱或单文件程序，设计数据表示，拆分职责，补充错误处理和基本测试，并解释结构选择。
+`coach` 只记录用户独立部分；`scribe` 分开双方贡献，AI 录入、修改、运行和测试不算用户实现或调试能力；`answer-only` 通常只进历史，确需建证据时只能支持“已经讲解”；`exam` 仅在隔离规则未破坏且提交实际运行验证时产生正式强证据。
 
-### 第三阶段
+失败证据不得删除。缺口修复后把原证据状态改为 `resolved` 并填写新证据编号，同时在历史追加修复事件。记录本身有误时标为 `superseded` 并指向更正证据。
 
-完成当前语言专属的状态追踪、结果预测、机制解释和因错误心智模型产生的缺陷修复。
+## 学习历史
 
-### 第四阶段
+`history.md` 按时间追加事件，回答“发生了什么”，不承担当前状态或完整证据职责：
 
-接收带有真实故障的小项目，完成复现、调用栈、根因、最小修复和回归测试。接受实质性定位提示后必须换故障复测。
+```markdown
+## 2026-08-30-01
 
-### 第五阶段
+- Date:
+- Activity: lesson | practice | debugging | project | assessment | remediation | migration | archive
+- Interaction mode:
+- Stage and unit:
+- New evidence: EV-... | none
+- Assessment: AS-... | none
+- State changes:
+- Resolved gaps:
+- Remaining gaps:
+- Archive created: archive/... | none
+- Next task:
+```
 
-从干净环境构建包含多模块、依赖、测试、配置和持久化的中型项目，提交可复现步骤并解释关键配置。
+历史只追加。纠正旧结论时追加新事件并引用相关证据，不删除失败、旧评分、旧故障、旧项目状态或旧决定。
 
-### 第六阶段
+## 阶段归档
 
-验收真实项目、设计说明、测试、故障审查和一个未提前告知的维护任务。跟随教程完成、核心部分依赖逐步提示或只成功运行一次都不能通过。
+阶段结束后创建 `archive/stage-<n>-closed-YYYY-MM-DD.md`，保存阶段能力范围、正式考试或项目验收、构建与运行条件、代表性代码和测试、当时错误、补弱与复测、代表性证据编号、最终结论和保持性风险。长题目、旧项目快照、诊断材料和迁移快照也放入 `archive/`；核心证据仍留在 `evidence.md`，事件索引仍留在 `history.md`。
 
-## 未通过时
+`current.md` 只保留通过日期、考核编号和归档路径。平时不得默认读取归档；只在故障复现、证据冲突、阶段审计、旧评分或项目争议时定向打开。
 
-按需求理解、语言语义、程序结构、工具链、故障诊断、测试和工程化建立缺口表。只补真正薄弱的前提，安排少量针对练习和不同任务复测；保留原测试结果。
+## 读取与写入顺序
 
-## 会话收尾
+新对话或跨会话恢复按以下顺序：
 
-结束实质性学习回合时更新进度文件，并给学习者简短说明：本次证明了什么、仍不稳定什么、当前阶段、覆盖缺口和下一任务。平台不能写文件时输出可复制的同格式摘要，并说明尚未持久保存。
+1. 读取 `.learning/index.md`，确定唯一语言目录；语言不明确时只问一个必要问题。
+2. 读取对应 `current.md`；同一连续会话已读且未外部变化时不重读。
+3. 只按当前状态或任务引用的精确编号定向读取 `evidence.md` 条目。
+4. 仅在冲突、审计、复盘或证据重建时定向读取 `history.md` 或 `archive/`。
+
+不得为分配编号或恢复课程而默认整份读取不断增长的证据、历史或归档。
+
+发生实质状态变化时，尽量在一次补丁中按顺序完成：新增或更新证据 → 追加历史 → 更新当前状态及 counters → 更新索引。后一步失败时保留已写证据和历史，用它们重建当前状态；不得让 `current.md` 引用尚未存在的证据。
+
+普通追问、局部澄清、用户只说“懂了”、同一任务继续、格式调整、简单工具复核和没有改变判断的作答不得写入。`Next task` 是跨会话恢复点，不是逐步日志。
+
+## 正式考试与项目验收
+
+发卷或验收前分配 `AS-...`，在 `current.md` 保存范围、环境、资料、等待交卷状态，在历史追加开始事件。明确交卷后统一编译、运行、测试和评分，为整体结论及核心能力创建相应 `EV-...`，再更新阶段决定。阶段关闭时把完整任务、提交、构建配置、测试、评分、补弱和复测整理进归档；未完成、中止或隔离规则被破坏的考核不得形成通过证据。
+
+## 旧记录无损迁移
+
+发现旧的 `programming-language-<slug>-progress.md`、对应 history、单一总进度文件或其他旧结构时：
+
+1. 先识别语言归属；多语言内容必须拆分，无法判断时标记待确认。
+2. 保留原文件不动，并在相应语言 `archive/legacy/` 创建带时间戳的完整备份；迁移后不再修改旧文件。
+3. 从最新有效信息建立 `current.md`，但不把旧结论自动当成证据。
+4. 只有能定位真实独立代码、调试、测试、项目、正式考试或复测来源的结论才创建正常 `EV-...`。
+5. 只有“用户说会了”的结论标为 `unknown`；来源不明的旧结论可建 `legacy-claim`，并明确不能证明独立实现、调试或项目能力。
+6. 把旧失败、评分、提示、故障、项目、补弱、复测和旧 `Next task` 写入迁移历史或归档，不得删除。
+7. 核对语言、阶段、未解决缺口、项目、考试、下一任务、证据引用和 next counters 后，才在索引中启用新目录。
+
+迁移不得覆盖、移动或删除旧文件，不得为了填满新模板而伪造日期、任务、贡献、环境、代码、输出、提示、结果或证据编号。
+
+## 一致性检查与不可写环境
+
+每次结构性写入或迁移后检查：索引路径存在；`current.md` 的每个肯定性能力和项目结论引用现有且非 `legacy-claim` 的证据；证据编号唯一；`Resolved by` 指向现有证据；next counters 大于已用最大编号；历史引用和归档路径存在；语言无混写；声称运行或通过的证据具有真实环境结果。
+
+平台不能持久写入时，输出可复制的 `index.md` 更新、语言四层文件内容和明确路径，并说明尚未保存。此结构只管理本地学习记录，不声称解决跨设备同步。
