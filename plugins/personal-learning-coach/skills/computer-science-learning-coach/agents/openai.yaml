@@ -1,0 +1,4 @@
+interface:
+  display_name: "计算机专业课学习教练"
+  short_description: "支持四种交互模式、证据编号、阶段归档和分科专业课进度"
+  default_prompt: "使用 $computer-science-learning-coach 按我的意图选择交互模式，并从带证据编号的专业课进度继续学习。"

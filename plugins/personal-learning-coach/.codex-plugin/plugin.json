@@ -1,0 +1,37 @@
+{
+  "name": "personal-learning-coach",
+  "version": "1.0.0",
+  "description": "Three evidence-based Chinese learning coaches for mathematics, programming languages, and computer science.",
+  "author": {
+    "name": "zylzjy38-YY",
+    "url": "https://github.com/zylzjy38-YY"
+  },
+  "homepage": "https://github.com/zylzjy38-YY/personal-learning-coach-skill",
+  "repository": "https://github.com/zylzjy38-YY/personal-learning-coach-skill",
+  "license": "MIT",
+  "keywords": [
+    "learning",
+    "education",
+    "mathematics",
+    "programming",
+    "computer-science"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Personal Learning Coach",
+    "shortDescription": "数学、编程语言与计算机专业课长期学习教练",
+    "longDescription": "提供三个相互分工、基于证据记录进度的中文学习教练，并继续通过当前学习项目的 .learning 目录恢复和维护长期进度。",
+    "developerName": "zylzjy38-YY",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/zylzjy38-YY/personal-learning-coach-skill",
+    "defaultPrompt": [
+      "使用数学学习教练，恢复当前课程进度并继续学习。",
+      "使用编程语言学习教练，恢复当前语言进度并继续学习。",
+      "使用计算机专业课学习教练，恢复当前课程进度并继续学习。"
+    ]
+  }
+}

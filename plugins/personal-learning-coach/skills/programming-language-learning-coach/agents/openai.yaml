@@ -1,0 +1,4 @@
+interface:
+  display_name: "编程语言学习教练"
+  short_description: "支持四种交互模式、证据编号、阶段归档和分语言编程进度"
+  default_prompt: "使用 $programming-language-learning-coach 按我的意图选择交互模式，并从带证据编号的编程语言进度继续学习。"

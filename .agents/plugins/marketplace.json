@@ -1,0 +1,20 @@
+{
+  "name": "personal-learning-coach",
+  "interface": {
+    "displayName": "Personal Learning Coach"
+  },
+  "plugins": [
+    {
+      "name": "personal-learning-coach",
+      "source": {
+        "source": "local",
+        "path": "./plugins/personal-learning-coach"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
