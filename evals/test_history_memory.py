@@ -100,6 +100,27 @@ class HistoryMemoryTests(unittest.TestCase):
         tree[BASE + "current.md"] = tree[BASE + "current.md"].replace(b"0020", b"0021")
         store.validate(tree)
 
+    def test_overlapping_prefix_keeps_first_match_at_eof_and_chunk_boundary(self):
+        for first, other in ((1, 2), (9, 1)):
+            with self.subTest(first=first):
+                cid = f"MATH-{first}-AS-MATH"
+                overlap = f"AS-{cid}-{first}-AS-MATH-{other}".encode()
+                tree = {key: raw.replace(CID.encode(), cid.encode()) for key, raw in make_tree().items()}
+                tree[BASE + "history.md"] = overlap
+                tree[BASE + "current.md"] = tree[BASE + "current.md"].replace(
+                    b"Next assessment number: 0001", b"Next assessment number: 0002")
+                if first == 1:
+                    store.validate(tree)
+                else:
+                    with self.assertRaisesRegex(store.Invalid, "assessment counter already used"):
+                        store.validate(tree)
+
+                start = f"AS-{cid}-0 ".encode()
+                padding = b" " * (store.TEXT_CHUNK_SIZE - len(start) - len(overlap))
+                raw = start + padding + overlap + b"\n" + b"x" * store.TEXT_CHUNK_SIZE
+                raw += f"AS-{cid}-３".encode()
+                self.assertEqual(list(store.assessment_numbers(raw, cid)), [0, first, 3])
+
 
 if __name__ == "__main__":
     unittest.main()
