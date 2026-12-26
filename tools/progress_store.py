@@ -1,5 +1,6 @@
 """Validate an explicitly chosen .learning tree and print its snapshot. Read-only."""
 import argparse
+import codecs
 from contextlib import contextmanager
 from functools import lru_cache, partial
 import hashlib
@@ -23,6 +24,8 @@ OWNERS = {
 PENDING = ".checkpoint-pending.json"
 EV = re.compile(r"^## (EV-[A-Z0-9-]+-\d+)\s*$", re.M)
 REF = re.compile(r"(evidence/[0-9-]+\.md)#(EV-[A-Z0-9-]+-\d+)")
+LARGE_TEXT_SIZE = 512 * 1024
+TEXT_CHUNK_SIZE = 256 * 1024
 
 
 def require(condition, message):
@@ -110,6 +113,37 @@ def locked(root):
                 fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def decoded_chunks(raw, offset=0):
+    if len(raw) - offset <= LARGE_TEXT_SIZE:
+        yield raw[offset:].decode("utf-8-sig")
+        return
+    decoder = codecs.getincrementaldecoder("utf-8-sig")("strict")
+    view = memoryview(raw)
+    for start in range(offset, len(raw), TEXT_CHUNK_SIZE):
+        end = min(start + TEXT_CHUNK_SIZE, len(raw))
+        yield decoder.decode(view[start:end], final=end == len(raw))
+
+
+def assessment_numbers(raw, cid):
+    prefix = f"AS-{cid}-"
+    first = raw.find(prefix.encode("ascii"))
+    if first < 0:
+        return
+    pattern = re.compile(re.escape(prefix) + r"(\d+)")
+    carry = ""
+    for chunk in decoded_chunks(raw, first):
+        block = carry + chunk
+        # Carry an unfinished decimal run or just enough text for a split prefix.
+        last = block.rfind(prefix)
+        if last >= 0 and (block.endswith(prefix) or block[last + len(prefix):].isdecimal()):
+            carry = block[last:]
+            block = block[:last]
+        else:
+            carry = block[-len(prefix):]
+        yield from map(int, pattern.findall(block))
+    yield from map(int, pattern.findall(carry))
+
+
 def read_tree(root):
     try:
         root_info = root.lstat()
@@ -137,7 +171,9 @@ def read_tree(root):
                 require(path.resolve().is_relative_to(root), "symlink escapes repository")
                 require(stat.S_ISREG(plain_mode(attrs)), "unsupported checkpoint entry")
                 raw = path.read_bytes()
-                raw.decode("utf-8-sig")
+                # Validate all bytes, including files with no references.
+                for _ in decoded_chunks(raw):
+                    pass
                 result[name] = raw
     require("index.md" in result, "missing index.md")
     return result
@@ -283,7 +319,8 @@ def validate(tree):
         if version == "2":
             limit = 6 if course["category"] == "Programming" else 5
             require(stage in {"unknown", *map(str, range(1, limit + 1))}, "invalid primary stage")
-        text(tree, base + "history.md")
+        history = base + "history.md"
+        require(history in tree, "missing state file: " + history)
         evidence_ids, numbers = set(), []
         index = EvidenceIndex(tree)
         for name in files:
@@ -306,9 +343,7 @@ def validate(tree):
         require(field(current, "Next evidence shard") == f"evidence/{lo:04d}-{lo+99:04d}.md", "invalid next shard")
         assessment = field(current, "Next assessment number", "")
         require(assessment.isdigit() and int(assessment) > 0, "invalid assessment counter")
-        used_assessments = [int(n) for name in files
-                            for n in re.findall(r"AS-" + re.escape(cid) + r"-(\d+)",
-                                                tree[name].decode("utf-8-sig"))]
+        used_assessments = (n for name in files for n in assessment_numbers(tree[name], cid))
         require(int(assessment) > max(used_assessments, default=0), "assessment counter already used")
         for match in REF.finditer(current):
             check_ref(tree, base, match[0], index=index)

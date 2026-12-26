@@ -1,0 +1,96 @@
+"""Regression tests for large state-file validation and assessment scans."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_evidence_lookup import BASE, CID, make_tree, store
+
+
+def write_tree(root, tree):
+    for name, data in tree.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
+class HistoryMemoryTests(unittest.TestCase):
+    def test_large_bom_chinese_crosses_chunk_and_preserves_snapshot(self):
+        boundary = store.TEXT_CHUNK_SIZE - 1
+        raw = b"\xef\xbb\xbf" + b"x" * (boundary - 3) + ("中" * 90000).encode()
+        self.assertGreater(len(raw), store.LARGE_TEXT_SIZE)
+        tree = make_tree()
+        tree[BASE + "history.md"] = raw
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / ".learning"
+            write_tree(root, tree)
+            snapshot = store.snapshot(root)
+            self.assertEqual(store.read_tree(root), tree)
+            self.assertEqual(snapshot["revision"], store.revision(tree))
+            self.assertEqual(store.snapshot(root), snapshot)
+            (root / BASE / "history.md").write_bytes(
+                b"a" * (store.LARGE_TEXT_SIZE + 1) + b"\xe4\xb8")
+            with self.assertRaises(UnicodeDecodeError):
+                store.read_tree(root)
+
+    def test_missing_history_and_fullwidth_assessment_digits(self):
+        tree = make_tree()
+        del tree[BASE + "history.md"]
+        with self.assertRaisesRegex(store.Invalid, "missing state file"):
+            store.validate(tree)
+        tree = make_tree()
+        tree[BASE + "current.md"] = tree[BASE + "current.md"].replace(
+            b"Next assessment number: 0001", b"Next assessment number: 0013")
+        tree[BASE + "notes.md"] = f"记录 AS-{CID}-１２".encode()
+        store.validate(tree)
+        tree[BASE + "current.md"] = tree[BASE + "current.md"].replace(b"0013", b"0012")
+        with self.assertRaisesRegex(store.Invalid, "assessment counter already used"):
+            store.validate(tree)
+
+    def test_large_history_scan_handles_chinese_invalid_prefixes_and_mixed_digits(self):
+        line = (
+            f"同行 AS-{CID}-0007 AS-{CID}-0０1２ AS-{CID}-AS-{CID}-0009 "
+            f"AS-OTHER-9999 AS-{CID}_9999 AS-{CID}-中文 "
+            f"连写 AS-{CID}-0006" + "中" * 200000 + "\n"
+            f"AS-{CID}-0014"
+        )
+        raw = line.encode("utf-8")
+        self.assertGreater(len(raw), store.LARGE_TEXT_SIZE)
+        tree = make_tree()
+        tree[BASE + "history.md"] = raw
+        tree[BASE + "current.md"] = tree[BASE + "current.md"].replace(b"0001", b"0014")
+        with self.assertRaisesRegex(store.Invalid, "assessment counter already used"):
+            store.validate(tree)
+        tree[BASE + "current.md"] = tree[BASE + "current.md"].replace(b"0014", b"0015")
+        store.validate(tree)
+
+    def test_cross_boundary_prefix_and_unicode_decimal_runs(self):
+        prefix = f"AS-{CID}-".encode()
+        digits = ("0" * 127 + "４𝟝٦").encode()
+        # Exercise splits within both the ASCII prefix and multibyte digits.
+        for offset in (1, len(prefix) - 1, len(prefix), len(prefix) + 128):
+            with self.subTest(offset=offset):
+                raw = prefix + b"1#" + b"#" * (store.TEXT_CHUNK_SIZE - offset - len(prefix) - 2)
+                raw += prefix + digits
+                raw += b"x" * store.TEXT_CHUNK_SIZE + prefix + b"2"
+                self.assertEqual(list(store.assessment_numbers(raw, CID)), [1, 456, 2])
+
+    def test_large_history_scan_crosses_chunk_boundary_and_handles_eof(self):
+        prefix = ("AS-" + CID + "-").encode("ascii")
+        payload = (
+            prefix + "0０1２".encode()
+            + ("中" * 180000).encode()
+            + ("\nAS-" + CID + "-００２０").encode()
+        )
+        raw = b"#" * (store.TEXT_CHUNK_SIZE - len(prefix) - 2) + payload
+        self.assertGreater(len(raw), store.LARGE_TEXT_SIZE)
+        tree = make_tree()
+        tree[BASE + "history.md"] = raw
+        tree[BASE + "current.md"] = tree[BASE + "current.md"].replace(b"0001", b"0020")
+        with self.assertRaisesRegex(store.Invalid, "assessment counter already used"):
+            store.validate(tree)
+        tree[BASE + "current.md"] = tree[BASE + "current.md"].replace(b"0020", b"0021")
+        store.validate(tree)
+
+
+if __name__ == "__main__":
+    unittest.main()
