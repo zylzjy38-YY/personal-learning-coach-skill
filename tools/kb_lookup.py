@@ -3,6 +3,7 @@
 Standard library only; never modifies `.learning` or knowledge base files.
 """
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -220,13 +221,21 @@ def search_groups(root, files, counts, groups, limit):
 
     # One score per independent query. Retain the original order and duplicate results.
     matches = {tuple(tokens): [] for tokens in groups}
+    frequency = Counter(tok for group in matches for tok in group) if len(matches) > 1 else {}
+    shared_tokens = tuple(tok for tok, count in frequency.items() if count > 1)
     trim_at = max(64, 2 * limit) if limit is not None and limit >= 0 else None
     for item in files:
         text = document_text(item)
         prefix = text[:1024].casefold() if len(matches) > 1 else None
         folded = text.casefold() if len(matches) > 1 else None
+        stats = None
+        if shared_tokens:
+            stats = dense_shared_stats(text, frequency, prefix, folded, shared_tokens)
         for tokens, hits in matches.items():
-            match = score_document(item, tokens, text, prefix=prefix, folded=folded)
+            if stats is None:
+                match = score_document(item, tokens, text, prefix=prefix, folded=folded)
+            else:
+                match = score_shared_document(item, tokens, stats)
             if match is not None:
                 hits.append(match)
                 # A discarded hit cannot re-enter the top results as more files arrive.
@@ -252,26 +261,49 @@ def document_text(item):
     return ""
 
 
-def score_document(item, tokens, text, *, prefix=None, folded=None):
-    score = 0
+def dense_shared_stats(text, tokens, prefix, folded, shared_tokens):
+    occurrences = 0
+    for tok in shared_tokens:
+        if tok in prefix:
+            occurrences += folded.count(tok)
+            if occurrences >= 32:
+                break
+    if occurrences < 32:
+        return None
+    # Avoid testing absent terms against every line in a large mixed batch.
+    present = [tok for tok in tokens if tok in folded]
+    scores = dict.fromkeys(present, 0)
+    snippets = {tok: [] for tok in present}
+    for idx, line in enumerate(text.splitlines(), 1):
+        line_lower = line.casefold()
+        for tok in present:
+            if tok in line_lower:
+                scores[tok] += 1
+                if len(snippets[tok]) < 4:
+                    snippets[tok].append((idx, line.strip()[:160]))
+    return {tok: (scores[tok], snippets[tok]) for tok in present}
+
+
+def score_shared_document(item, tokens, stats):
+    line_score = 0
     matched_tokens = set()
-    snippets = []
-    path_lower = item["path"].casefold()
+    snippets = {}
     for tok in tokens:
-        if tok in path_lower:
-            score += 4
+        count, token_snippets = stats.get(tok, (0, ()))
+        line_score += count
+        if count:
             matched_tokens.add(tok)
-    if text:
-        for idx, line in matching_lines(text, tokens, prefix=prefix, folded=folded):
-            line_lower = line.casefold()
-            has_hit = False
-            for tok in tokens:
-                if tok in line_lower:
-                    has_hit = True
-                    score += 1
-                    matched_tokens.add(tok)
-            if has_hit and len(snippets) < 4:
-                snippets.append({"line": idx, "text": line.strip()[:160]})
+        for line, snippet in token_snippets:
+            snippets.setdefault(line, snippet)
+    ordered = [{"line": line, "text": snippets[line]} for line in sorted(snippets)[:4]]
+    return finalize_match(item, tokens, line_score, matched_tokens, ordered)
+
+
+def finalize_match(item, tokens, line_score, matched_tokens, snippets):
+    path_lower = item["path"].casefold()
+    path_hits = [tok for tok in tokens if tok in path_lower]
+    matched_tokens.update(path_hits)
+    score = line_score + len(path_hits) * 4
     if not matched_tokens:
         return None
     score += len(matched_tokens) * 3
@@ -283,6 +315,24 @@ def score_document(item, tokens, text, *, prefix=None, folded=None):
         "abs_path": item["abs_path"],
         "snippets": snippets,
     }
+
+
+def score_document(item, tokens, text, *, prefix=None, folded=None):
+    line_score = 0
+    matched_tokens = set()
+    snippets = []
+    if text:
+        for idx, line in matching_lines(text, tokens, prefix=prefix, folded=folded):
+            line_lower = line.casefold()
+            has_hit = False
+            for tok in tokens:
+                if tok in line_lower:
+                    has_hit = True
+                    line_score += 1
+                    matched_tokens.add(tok)
+            if has_hit and len(snippets) < 4:
+                snippets.append({"line": idx, "text": line.strip()[:160]})
+    return finalize_match(item, tokens, line_score, matched_tokens, snippets)
 
 
 def main():
