@@ -46,6 +46,13 @@ def safe_path(name):
     return "/".join(parts)
 
 
+def plain_mode(attrs):
+    attributes = getattr(attrs, "st_file_attributes", 0) or 0
+    require(not stat.S_ISLNK(attrs.st_mode) and not attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+            "linked checkpoint path")
+    return attrs.st_mode
+
+
 def root_path(root, name):
     target = root / safe_path(name)
     require(target.resolve().is_relative_to(root.resolve()), "symlink escapes repository")
@@ -53,10 +60,7 @@ def root_path(root, name):
     for p in (target, *target.parents):
         if p == root:
             break
-        attrs = p.lstat()
-        attributes = getattr(attrs, "st_file_attributes", 0)
-        require(not stat.S_ISLNK(attrs.st_mode) and not attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT,
-                "linked checkpoint path")
+        plain_mode(p.lstat())
     return target
 
 
@@ -107,15 +111,34 @@ def locked(root):
 
 
 def read_tree(root):
-    require(not (root / PENDING).exists(), "incomplete checkpoint: inspect journal and recover")
+    try:
+        root_info = root.lstat()
+    except FileNotFoundError as exc:
+        raise Invalid("missing checkpoint root") from exc
+    require(stat.S_ISDIR(plain_mode(root_info)), "invalid checkpoint root")
+    root = root.resolve()
+    require(not os.path.lexists(root / PENDING), "incomplete checkpoint: inspect journal and recover")
     result = {}
-    for p in root.rglob("*"):
-        if p.is_file() and p.suffix in (".md", ".json"):
-            name = p.relative_to(root).as_posix()
-            root_path(root, name)
-            raw = p.read_bytes()
-            raw.decode("utf-8-sig")
-            result[name] = raw
+    directories = [root]
+    while directories:
+        directory = directories.pop()
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                path = Path(entry.path)
+                attrs = entry.stat(follow_symlinks=False)
+                if stat.S_ISDIR(attrs.st_mode):
+                    plain_mode(attrs)
+                    directories.append(path)
+                    continue
+                if path.suffix not in (".md", ".json"):
+                    continue
+                name = safe_path(path.relative_to(root).as_posix())
+                # Check each target against the canonical root before opening it.
+                require(path.resolve().is_relative_to(root), "symlink escapes repository")
+                require(stat.S_ISREG(plain_mode(attrs)), "unsupported checkpoint entry")
+                raw = path.read_bytes()
+                raw.decode("utf-8-sig")
+                result[name] = raw
     require("index.md" in result, "missing index.md")
     return result
 
