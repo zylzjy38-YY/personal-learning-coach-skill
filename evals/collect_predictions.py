@@ -61,6 +61,21 @@ def publish(path, results):
         temporary.unlink()
 
 
+def check_output_preflight(parent):
+    # Exercise the same directory as publish(), without reserving the final name.
+    fd, source = tempfile.mkstemp(dir=parent)
+    os.close(fd)
+    target = source + ".link"
+    try:
+        try:
+            os.link(source, target)
+        except OSError as exc:
+            raise OSError(f"Cannot create hard links for output in {parent}: {exc}") from exc
+        os.unlink(target)
+    finally:
+        os.unlink(source)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases-path", type=Path, default=DEFAULT_CASES)
@@ -74,12 +89,13 @@ def main():
         parser.error("Provide a trusted adapter command after --")
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be positive and finite")
-    if args.output.exists() or not args.output.parent.is_dir():
+    if os.path.lexists(args.output) or not args.output.parent.is_dir():
         parser.error("--output must be a new file in an existing directory")
 
     try:
-        # The original ID often contains the subject. Send a fresh opaque ID instead.
         cases = load_cases(args.cases_path)
+        check_output_preflight(args.output.parent)
+        # The original ID often contains the subject. Send a fresh opaque ID instead.
         prompts = {uuid4().hex: (case.case_id, case.prompt) for case in cases.values()}
         results = collect(prompts, command, args.jobs, args.timeout)
         publish(args.output, results)
