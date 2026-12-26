@@ -206,6 +206,7 @@ def check_ref(tree, base, pointer, strong=False, *, index=None):
     require(name in tree, "missing state file: " + name)
     if index is None:
         index = EvidenceIndex(tree)
+    if name not in index.spans:
         list(index.scan(name))
     require(match[2] in index.spans[name], "missing evidence anchor: " + pointer)
     if strong:
@@ -213,6 +214,8 @@ def check_ref(tree, base, pointer, strong=False, *, index=None):
 
 
 def validate_plan(tree, base, cid, *, index=None):
+    if index is None:
+        index = EvidenceIndex(tree)
     plan = json_load(text(tree, base + "chapters.json"))
     require(isinstance(plan, dict), "invalid chapter plan")
     require(plan.get("schema_version") == 2 and plan.get("course_id") == cid,
