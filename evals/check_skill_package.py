@@ -3,6 +3,7 @@ import re
 import sys
 from pathlib import Path
 
+CHUNK_SIZE = 256 * 1024
 REQUIRED_SKILLS = {
     "mathematics-learning-coach",
     "programming-language-learning-coach",
@@ -12,6 +13,17 @@ REQUIRED_SKILLS = {
 
 def inventory(root):
     return {path.relative_to(root).as_posix(): path for path in root.rglob("*") if path.is_file()}
+
+
+def same_bytes(first, second):
+    with first.open("rb") as left, second.open("rb") as right:
+        while True:
+            left_chunk = left.read(CHUNK_SIZE)
+            right_chunk = right.read(CHUNK_SIZE)
+            if left_chunk != right_chunk:
+                return False
+            if not left_chunk:
+                return True
 
 
 def check(root):
@@ -32,16 +44,18 @@ def check(root):
         if name not in packaged:
             errors.append(f"Missing from plugin: {name}")
             continue
-        content = public[name].read_bytes()
-        if content != packaged[name].read_bytes():
-            errors.append(f"Content differs: {name}")
         if name.count("/") == 1 and name.endswith("/SKILL.md"):
+            content = public[name].read_bytes()
+            if content != packaged[name].read_bytes():
+                errors.append(f"Content differs: {name}")
             skill = name.split("/")[0]
             links = re.findall(r"\]\((?:\./)?(references/[^)#\s]+)(?:#[^)]*)?\)", content.decode("utf-8-sig"))
             for link in links:
                 references += 1
                 if f"{skill}/{link}" not in public:
                     errors.append(f"Broken reference in {name}: {link}")
+        elif not same_bytes(public[name], packaged[name]):
+            errors.append(f"Content differs: {name}")
 
     for error in errors:
         print(error, file=sys.stderr)

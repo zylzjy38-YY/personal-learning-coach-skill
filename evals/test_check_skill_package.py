@@ -6,9 +6,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 if __package__:
-    from .check_skill_package import check
+    from .check_skill_package import CHUNK_SIZE, check
 else:
-    from check_skill_package import check
+    from check_skill_package import CHUNK_SIZE, check
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,6 +35,25 @@ class PackageTests(unittest.TestCase):
             code = check(root)
         self.assertEqual(code, expected, output.getvalue())
         return output.getvalue()
+
+    def test_compare_repeated_inputs_across_chunk_boundaries(self):
+        root, public, plugin = self.make_fixture()
+        relative = "mathematics-learning-coach/asset.bin"
+        prefix = b"x" * CHUNK_SIZE
+        for left, right in [
+            (b"", b""),
+            (prefix * 2, prefix * 2),
+            (prefix, prefix + b"x"),
+            (prefix + b"a", prefix + b"b"),
+            (prefix, prefix[:-1] + b"y"),
+            (prefix + b"a", prefix + b"a"),
+        ]:
+            with self.subTest(lengths=(len(left), len(right)), equal=left == right):
+                (public / relative).write_bytes(left)
+                (plugin / relative).write_bytes(right)
+                result = self.run_check(root, int(left != right))
+                if left != right:
+                    self.assertIn(f"Content differs: {relative}", result)
 
     def test_repository(self):
         self.assertIn("file pairs", self.run_check(ROOT, 0))
