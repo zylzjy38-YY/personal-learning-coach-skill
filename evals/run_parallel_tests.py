@@ -1,4 +1,5 @@
-"""Run the offline suite with the two PowerShell checks in separate processes."""
+"""Run the offline suite with PowerShell checks isolated from the main runner."""
+import argparse
 import shutil
 import subprocess
 import sys
@@ -17,13 +18,20 @@ def iter_cases(suite):
             yield item
 
 
-def run_reference(name):
+def run_reference(names):
     # Separate interpreters isolate the scorer's stdout/stderr redirection.
-    return subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", name],
+    return subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", *names],
                           cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
-def main():
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reference-workers", type=int, choices=(1, 2), default=1)
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     suite = unittest.defaultTestLoader.discover(str(HERE))
     if not suite.countTestCases():
         raise SystemExit("No offline tests found.")
@@ -40,8 +48,10 @@ def main():
             local.addTest(case)
 
     print(f"Running {local.countTestCases()} local and {len(references)} PowerShell tests.", flush=True)
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(run_reference, name) for name in references]
+    workers = args.reference_workers
+    batches = [references[i::workers] for i in range(min(workers, len(references)))]
+    with ThreadPoolExecutor(max_workers=args.reference_workers) as pool:
+        futures = [pool.submit(run_reference, batch) for batch in batches]
         passed = unittest.TextTestRunner(verbosity=2).run(local).wasSuccessful()
         for future in futures:
             result = future.result()
