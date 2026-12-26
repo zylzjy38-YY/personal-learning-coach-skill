@@ -63,6 +63,10 @@ class LookupTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown bucket"):
             kb.cmd_list(self.root, kind="../outside")
 
+    def test_unset_optional_directory_in_catalog(self):
+        (self.root / "catalog.json").write_bytes(b'{"tracks":{"science":{"past_papers_dir":null}}}')
+        self.assertEqual(kb.cmd_status(self.root)["tracks"]["science"]["past_papers_count"], 0)
+
     def test_count_all_lines_but_limit_snippets_and_results(self):
         line = "alpha " * 40
         for name in ("02.md", "01.md"):
