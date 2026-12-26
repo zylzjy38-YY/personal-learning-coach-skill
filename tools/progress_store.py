@@ -1,0 +1,299 @@
+"""Validate an explicitly chosen .learning tree and print its snapshot. Read-only."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import tempfile
+
+
+class Invalid(ValueError):
+    pass
+
+
+OWNERS = {
+    "Mathematics": ("mathematics", "mathematics-learning-coach", "MATH-"),
+    "Computer Science": ("computer-science", "computer-science-learning-coach", "CS-"),
+    "Programming": ("programming", "programming-language-learning-coach", "PROG-"),
+}
+PENDING = ".checkpoint-pending.json"
+EV = re.compile(r"^## (EV-[A-Z0-9-]+-\d+)\s*$", re.M)
+REF = re.compile(r"(evidence/[0-9-]+\.md)#(EV-[A-Z0-9-]+-\d+)")
+
+
+def require(condition, message):
+    if not condition:
+        raise Invalid(message)
+
+
+def field(text, name, default=None):
+    values = re.findall(r"^[ \t]*- " + re.escape(name) + r":[ \t]*([^\r\n]*)", text, re.M)
+    require(len(values) <= 1, "duplicate field: " + name)
+    return values[0].strip() if values else default
+
+
+def safe_path(name):
+    require(isinstance(name, str) and "\\" not in name and ":" not in name,
+            "invalid relative path")
+    parts = PurePosixPath(name).parts
+    require(parts and not name.startswith("/") and all(p not in (".", "..") for p in parts),
+            "path escapes repository")
+    require(all(not p.endswith((" ", ".")) for p in parts), "ambiguous path")
+    return "/".join(parts)
+
+
+def root_path(root, name):
+    target = root / safe_path(name)
+    require(target.resolve().is_relative_to(root.resolve()), "symlink escapes repository")
+    # Keep the snapshot inside the selected directory.
+    for p in (target, *target.parents):
+        if p == root:
+            break
+        attrs = p.lstat()
+        attributes = getattr(attrs, "st_file_attributes", 0)
+        require(not stat.S_ISLNK(attrs.st_mode) and not attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+                "linked checkpoint path")
+    return target
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def json_load(text):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "duplicate JSON key: " + key)
+            result[key] = value
+        return result
+    return json.loads(text, object_pairs_hook=unique)
+
+
+@contextmanager
+def locked(root):
+    # OS locks release on process exit; persistent lockfile in temp avoids dirtying Git.
+    key = digest(str(root.resolve()).casefold().encode())
+    path = Path(tempfile.gettempdir()) / ("learning-" + key + ".lock")
+    with path.open("a+b") as handle:
+        if path.stat().st_size == 0:
+            handle.write(b"0")
+            handle.flush()
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise Invalid("another checkpoint is running") from exc
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            if os.name == "nt":
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def read_tree(root):
+    require(not (root / PENDING).exists(), "incomplete checkpoint: inspect journal and recover")
+    result = {}
+    for p in root.rglob("*"):
+        if p.is_file() and p.suffix in (".md", ".json"):
+            name = p.relative_to(root).as_posix()
+            root_path(root, name)
+            raw = p.read_bytes()
+            raw.decode("utf-8-sig")
+            result[name] = raw
+    require("index.md" in result, "missing index.md")
+    return result
+
+
+def revision(tree):
+    return digest(json.dumps({k: digest(v) for k, v in sorted(tree.items())},
+                             sort_keys=True).encode())
+
+
+def text(tree, name):
+    require(name in tree, "missing state file: " + name)
+    return tree[name].decode("utf-8-sig")
+
+
+def courses(tree):
+    index = text(tree, "index.md")
+    result, occupied = {}, set()
+    for match in re.finditer(r"(?m)^- Course ID: ([^\r\n]+)\r?\n((?:[ \t]+[^\r\n]*\r?\n?)*)", index):
+        cid, block = match.group(1).strip(), match.group(0)
+        require(re.fullmatch(r"[A-Z][A-Z0-9-]+", cid), "invalid Course ID")
+        require(cid not in result, "duplicate course: " + cid)
+        category, path = field(block, "Category"), field(block, "Path")
+        require(category in OWNERS and path, "missing category/path: " + cid)
+        path = safe_path(path) + "/"
+        prefix, skill, namespace = OWNERS[category]
+        require(path.startswith(prefix + "/") and len(PurePosixPath(path).parts) == 2,
+                "category/path mismatch: " + cid)
+        require(cid.startswith(namespace), "course namespace mismatch")
+        require(path.casefold() not in occupied, "duplicate course path")
+        occupied.add(path.casefold())
+        aliases = [a.strip() for a in field(block, "Aliases", "").split(",") if a.strip()]
+        result[cid] = dict(path=path, skill=skill, category=category,
+                           subject=field(block, "Subject"), aliases=aliases, block=block)
+    require(len(re.findall(r"(?m)^- Course ID:", index)) == len(result), "malformed course entry")
+    names = set(result)
+    for item in result.values():
+        for alias in item["aliases"]:
+            require(alias not in names, "duplicate alias: " + alias)
+            names.add(alias)
+    return result
+
+
+def check_ref(tree, base, pointer, strong=False):
+    match = REF.fullmatch(pointer)
+    require(match is not None, "invalid evidence pointer: " + pointer)
+    raw = text(tree, base + match[1])
+    entries = list(EV.finditer(raw))
+    for i, entry in enumerate(entries):
+        if entry[1] == match[2]:
+            body = raw[entry.end():entries[i + 1].start() if i + 1 < len(entries) else len(raw)]
+            if strong:
+                require(field(body, "Status") in ("active", "resolved"), "non-valid passing evidence")
+            return
+    raise Invalid("missing evidence anchor: " + pointer)
+
+
+def validate_plan(tree, base, cid):
+    plan = json_load(text(tree, base + "chapters.json"))
+    require(isinstance(plan, dict), "invalid chapter plan")
+    require(plan.get("schema_version") == 2 and plan.get("course_id") == cid,
+            "chapter schema/owner mismatch")
+    require(cid.startswith("MATH-") and plan.get("curriculum_id") and plan.get("textbook"), "invalid curriculum")
+    require(type(plan.get("scope_complete")) is bool, "scope_complete must be boolean")
+    require(plan.get("round") in ("foundation", "deepening"), "invalid learning round")
+    chapters = plan.get("chapters")
+    require(isinstance(chapters, list) and chapters, "empty chapters")
+    seen = set()
+    for chapter in chapters:
+        require(isinstance(chapter, dict), "invalid chapter")
+        ch = chapter.get("id", "")
+        require(re.fullmatch(r"[a-z0-9][a-z0-9-]*", ch) and ch not in seen, "duplicate/invalid chapter")
+        seen.add(ch)
+        require(chapter.get("title"), "missing chapter title")
+        for name in ("prerequisite_gaps", "review_required"):
+            require(isinstance(chapter.get(name), list), "missing chapter gap list")
+        stages = chapter.get("stages", {})
+        require(isinstance(stages, dict) and set(stages) == set("12345"), "five chapter stages required")
+        for n in range(1, 6):
+            stage = stages[str(n)]
+            require(isinstance(stage, dict), "invalid stage")
+            status, refs = stage.get("status"), stage.get("evidence")
+            require(status in ("unknown", "not_started", "active", "passed") and isinstance(refs, list),
+                    "invalid stage state")
+            for pointer in refs:
+                check_ref(tree, base, pointer, strong=status == "passed")
+            if status == "passed":
+                require(refs, "passing stage requires evidence")
+            if n > 1 and status in ("active", "passed"):
+                require(all(stages[str(k)]["status"] == "passed" for k in range(1, n)),
+                        "chapter stage cannot skip prerequisites")
+            if plan["round"] == "foundation" and n >= 4:
+                require(status in ("unknown", "not_started"), "stage 4/5 belongs to deepening round")
+    require(plan.get("current_chapter") in seen, "unknown current chapter")
+    if plan["round"] == "deepening":
+        require(plan["scope_complete"], "incomplete book scope")
+        require(all(c["stages"][s]["status"] == "passed" for c in chapters for s in ("1", "2")),
+                "book foundation incomplete")
+    return plan
+
+
+def validate(tree):
+    require(len({p.casefold() for p in tree}) == len(tree), "case-colliding state paths")
+    registry = courses(tree)
+    for cid, course in registry.items():
+        base = course["path"]
+        current = text(tree, base + "current.md")
+        require(field(current, "Course ID") == cid, "current identity mismatch: " + cid)
+        version = field(current, "Schema version", "1")
+        require(version in ("1", "2"), "unsupported schema version")
+        if version == "2":
+            require(field(current, "Skill") == course["skill"], "current skill mismatch")
+            require(field(current, "Textbook or syllabus") is not None, "missing textbook field")
+        stage = field(current, "Current primary stage", field(current, "Current stage"))
+        require(stage is not None and field(current, "Current unit") is not None, "missing current stage/unit")
+        if version == "2":
+            limit = 6 if course["category"] == "Programming" else 5
+            require(stage in {"unknown", *map(str, range(1, limit + 1))}, "invalid primary stage")
+        text(tree, base + "history.md")
+        evidence_ids, numbers = set(), []
+        for name, data in tree.items():
+            if not name.startswith(base + "evidence/") or not name.endswith(".md"):
+                continue
+            shard = re.fullmatch(r"(\d+)-(\d+)\.md", name.rsplit("/", 1)[-1])
+            require(shard, "invalid shard filename")
+            lo, hi = map(int, shard.groups())
+            require(lo % 100 == 1 and hi == lo + 99, "invalid shard range")
+            for match in EV.finditer(data.decode("utf-8-sig")):
+                eid = match[1]
+                require(re.fullmatch("EV-" + re.escape(cid) + r"-\d+", eid), "evidence namespace mismatch")
+                require(eid not in evidence_ids, "duplicate evidence: " + eid)
+                evidence_ids.add(eid)
+                number = int(eid.rsplit("-", 1)[1])
+                require(lo <= number <= hi, "evidence outside shard")
+                numbers.append(number)
+        counter = field(current, "Next evidence number", "")
+        require(counter.isdigit() and int(counter) > max(numbers, default=0), "invalid next evidence counter")
+        lo = ((int(counter) - 1) // 100) * 100 + 1
+        require(field(current, "Next evidence shard") == f"evidence/{lo:04d}-{lo+99:04d}.md", "invalid next shard")
+        assessment = field(current, "Next assessment number", "")
+        require(assessment.isdigit() and int(assessment) > 0, "invalid assessment counter")
+        used_assessments = [int(n) for name, data in tree.items() if name.startswith(base)
+                            for n in re.findall(r"AS-" + re.escape(cid) + r"-(\d+)", data.decode("utf-8-sig"))]
+        require(int(assessment) > max(used_assessments, default=0), "assessment counter already used")
+        for match in REF.finditer(current):
+            check_ref(tree, base, match[0])
+        if base + "chapters.json" in tree:
+            require(field(current, "Learning plan") == "chapters.json", "missing chapter plan pointer")
+            plan = validate_plan(tree, base, cid)
+            selected = next(c for c in plan["chapters"] if c["id"] == plan["current_chapter"])
+            if stage.isdigit():
+                require(stage in selected["stages"] and selected["stages"][stage]["status"] in ("active", "passed"),
+                        "current stage disagrees with current chapter")
+        elif field(current, "Learning plan") == "chapters.json":
+            raise Invalid("missing chapters.json")
+    for name, raw in tree.items():
+        if "/archive/" not in name:
+            require(not re.search(rb"(?m)^(<<<<<<< |=======\r?$|>>>>>>> )", raw), "unresolved merge markers: " + name)
+    return registry
+
+
+def snapshot(root):
+    with locked(root):
+        tree = read_tree(root)
+        registry = validate(tree)
+        return dict(repository=str(root.parent), revision=revision(tree),
+                    courses={cid: {k: v for k, v in c.items() if k != "block"} for cid, c in registry.items()})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("snapshot", "validate"))
+    parser.add_argument("--root", required=True, type=Path, help="Project containing .learning")
+    args = parser.parse_args()
+    try:
+        project = args.root.expanduser().resolve()
+        root = root_path(project, ".learning")
+        require(root.is_dir(), "missing .learning")
+        result = snapshot(root)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        parser.exit(1, f"Progress check failed: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()
