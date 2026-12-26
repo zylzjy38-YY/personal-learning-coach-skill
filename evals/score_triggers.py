@@ -116,7 +116,7 @@ def score(cases, predictions, minimum):
     return 0
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases-path", type=Path, default=DEFAULT_CASES)
     parser.add_argument("--minimum-accuracy", type=float, help="Score threshold (default: 1.0)")
@@ -124,7 +124,7 @@ def main():
     mode.add_argument("--validate-only", action="store_true")
     mode.add_argument("--predictions-path", type=Path, nargs="+", action="extend", metavar="FILE",
                       help="One or more prediction files, scored independently")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.validate_only and args.minimum_accuracy is not None:
         parser.error("--minimum-accuracy requires --predictions-path")
     minimum = 1.0 if args.minimum_accuracy is None else args.minimum_accuracy
