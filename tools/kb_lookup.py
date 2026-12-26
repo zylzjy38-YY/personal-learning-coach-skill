@@ -178,10 +178,12 @@ def sparse_lines(text, folded, token):
         number += 1
 
 
-def matching_lines(text, tokens):
-    prefix = text[:1024].casefold()
+def matching_lines(text, tokens, *, prefix=None, folded=None):
+    if prefix is None:
+        prefix = text[:1024].casefold()
     if not any(tok in prefix for tok in tokens):
-        folded = text.casefold()
+        if folded is None:
+            folded = text.casefold()
         if not any(tok in folded for tok in tokens):
             return ()
         # Only index the original text when case folding preserves offsets.
@@ -199,54 +201,98 @@ def cmd_search(root, queries, limit=20):
         raise ValueError("Empty search query")
     all_files = scan_files(root)
     counts = bucket_counts(all_files)
-    matches = []
-    for item in all_files:
-        score = 0
-        matched_tokens = set()
-        snippets = []
-        path_lower = item["path"].casefold()
-        for tok in tokens:
-            if tok in path_lower:
-                score += 4
-                matched_tokens.add(tok)
-        if item["ext"] in SUPPORTED_TEXT_EXTS and item["size"] <= 2_000_000:
-            try:
-                text = Path(item["abs_path"]).read_text(encoding="utf-8-sig", errors="ignore")
-            except OSError:
-                text = ""
-            for idx, line in matching_lines(text, tokens):
-                line_lower = line.casefold()
-                has_hit = False
-                for tok in tokens:
-                    if tok in line_lower:
-                        has_hit = True
-                        score += 1
-                        matched_tokens.add(tok)
-                if has_hit and len(snippets) < 4:
-                    snippets.append({"line": idx, "text": line.strip()[:160]})
-        if matched_tokens:
-            score += len(matched_tokens) * 3
-            matches.append({
-                "score": score,
-                "matched_tokens": sorted(matched_tokens),
-                "bucket": item["bucket"],
-                "path": item["path"],
-                "abs_path": item["abs_path"],
-                "snippets": snippets,
-            })
-    matches.sort(key=lambda m: (-m["score"], m["path"]))
+    return search_groups(root, all_files, counts, [tokens], limit)[0]
+
+
+def cmd_search_batch(root, queries, limit=20, *, track=None, kind=None):
+    if track is not None or kind is not None:
+        raise ValueError("--track and --kind are not supported for search-batch")
+    groups = [tokenize_queries([query]) for query in queries]
+    if not groups or not all(groups):
+        raise ValueError("Empty search query")
+    files = scan_files(root)
+    return search_groups(root, files, bucket_counts(files), groups, limit)
+
+
+def search_groups(root, files, counts, groups, limit):
+    def rank(match):
+        return -match["score"], match["path"]
+
+    # One score per independent query. Retain the original order and duplicate results.
+    matches = {tuple(tokens): [] for tokens in groups}
+    trim_at = max(64, 2 * limit) if limit is not None and limit >= 0 else None
+    for item in files:
+        text = document_text(item)
+        prefix = text[:1024].casefold() if len(matches) > 1 else None
+        folded = text.casefold() if len(matches) > 1 else None
+        for tokens, hits in matches.items():
+            match = score_document(item, tokens, text, prefix=prefix, folded=folded)
+            if match is not None:
+                hits.append(match)
+                # A discarded hit cannot re-enter the top results as more files arrive.
+                if trim_at is not None and len(hits) > trim_at:
+                    hits.sort(key=rank)
+                    del hits[limit:]
+
+    for hits in matches.values():
+        hits.sort(key=rank)
+    return [
+        {"knowledge_base": str(root), "queries": tokens, "counts": counts,
+         "matches": matches[tuple(tokens)][:limit]}
+        for tokens in groups
+    ]
+
+
+def document_text(item):
+    if item["ext"] in SUPPORTED_TEXT_EXTS and item["size"] <= 2_000_000:
+        try:
+            return Path(item["abs_path"]).read_text(encoding="utf-8-sig", errors="ignore")
+        except OSError:
+            pass
+    return ""
+
+
+def score_document(item, tokens, text, *, prefix=None, folded=None):
+    score = 0
+    matched_tokens = set()
+    snippets = []
+    path_lower = item["path"].casefold()
+    for tok in tokens:
+        if tok in path_lower:
+            score += 4
+            matched_tokens.add(tok)
+    if text:
+        for idx, line in matching_lines(text, tokens, prefix=prefix, folded=folded):
+            line_lower = line.casefold()
+            has_hit = False
+            for tok in tokens:
+                if tok in line_lower:
+                    has_hit = True
+                    score += 1
+                    matched_tokens.add(tok)
+            if has_hit and len(snippets) < 4:
+                snippets.append({"line": idx, "text": line.strip()[:160]})
+    if not matched_tokens:
+        return None
+    score += len(matched_tokens) * 3
     return {
-        "knowledge_base": str(root),
-        "queries": tokens,
-        "counts": counts,
-        "matches": matches[:limit],
+        "score": score,
+        "matched_tokens": sorted(matched_tokens),
+        "bucket": item["bucket"],
+        "path": item["path"],
+        "abs_path": item["abs_path"],
+        "snippets": snippets,
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("status", "list", "syllabus", "search"))
-    parser.add_argument("query", nargs="*", help="One or more search keywords (for search command)")
+    parser.add_argument("command", choices=("status", "list", "syllabus", "search", "search-batch"))
+    parser.add_argument(
+        "query",
+        nargs="*",
+        help="Search keywords, or one query group per argument for search-batch",
+    )
     parser.add_argument("--root", required=True, type=Path, help="Local knowledge base directory")
     parser.add_argument("--track", help="Track ID (e.g., science)")
     parser.add_argument("--kind", choices=BUCKETS, help="Filter by bucket")
@@ -259,6 +305,10 @@ def main():
             raise ValueError("Missing knowledge base directory")
         if args.command == "status":
             result = cmd_status(root)
+        elif args.command == "search-batch":
+            if not args.query:
+                parser.exit(2, "query is required for search-batch command\n")
+            result = cmd_search_batch(root, args.query, limit=args.limit, track=args.track, kind=args.kind)
         elif args.command == "list":
             result = cmd_list(root, track=args.track, kind=args.kind)
         elif args.command == "syllabus":
