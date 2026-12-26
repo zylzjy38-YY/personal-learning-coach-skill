@@ -86,10 +86,17 @@ def cmd_status(root):
     catalog = load_catalog(root)
     files = scan_files(root)
     counts = bucket_counts(files)
+    # Include all parent directories so overlapping catalog entries stay independent.
+    directory_counts = {}
+    for item in files:
+        parent = item["path"].rpartition("/")[0]
+        while parent:
+            directory_counts[parent] = directory_counts.get(parent, 0) + 1
+            parent = parent.rpartition("/")[0]
     tracks = {}
     for tid, info in catalog.get("tracks", {}).items():
         pp_dir = info.get("past_papers_dir", "")
-        pp_count = sum(1 for f in files if pp_dir and f["path"].startswith(pp_dir.rstrip("/") + "/"))
+        pp_count = directory_counts.get(pp_dir.rstrip("/"), 0) if pp_dir else 0
         syl = info.get("syllabus", "")
         if syl and not (root / syl).resolve().is_relative_to(root):
             raise ValueError("Syllabus outside knowledge base")
