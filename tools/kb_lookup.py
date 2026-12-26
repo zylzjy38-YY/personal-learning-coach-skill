@@ -1,0 +1,242 @@
+"""Read-only lookup utility for the local authoritative syllabus & past-paper knowledge base.
+
+Standard library only; never modifies `.learning` or knowledge base files.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import stat
+
+
+SUPPORTED_TEXT_EXTS = {".md", ".txt", ".json", ".yaml", ".yml", ".csv"}
+SUPPORTED_ASSET_EXTS = SUPPORTED_TEXT_EXTS | {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".docx"}
+BUCKETS = ("syllabi", "past-papers", "textbooks", "problem-banks")
+
+
+def load_catalog(root):
+    catalog_path = root / "catalog.json"
+    if not catalog_path.is_file():
+        return {"tracks": {}}
+    if not catalog_path.resolve().is_relative_to(root):
+        raise ValueError("Catalog outside knowledge base")
+    data = json.loads(catalog_path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or not isinstance(data.get("tracks", {}), dict):
+        raise ValueError("Invalid catalog")
+    for info in data.get("tracks", {}).values():
+        if not isinstance(info, dict):
+            raise ValueError("Invalid track")
+        for field in ("syllabus", "past_papers_dir", "problem_banks_dir"):
+            if field in info and not isinstance(info[field], str):
+                raise ValueError(f"Invalid track path: {field}")
+    return data
+
+
+def linked(path):
+    attrs = path.lstat()
+    return stat.S_ISLNK(attrs.st_mode) or bool(
+        getattr(attrs, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def bucket_files(base):
+    for folder, dirs, files in os.walk(base):
+        parent = Path(folder)
+        dirs[:] = [d for d in dirs if not linked(parent / d)]
+        for name in files:
+            path = parent / name
+            if not linked(path) and path.is_file():
+                yield path
+
+
+def scan_files(root, kind=None):
+    buckets = (kind,) if kind else BUCKETS
+    items = []
+    for bucket in buckets:
+        base = root / bucket
+        if not base.is_dir() or linked(base):
+            continue
+        for p in sorted(bucket_files(base)):
+            if p.name.lower() == "readme.md" and bucket != "syllabi":
+                continue
+            if p.suffix.lower() not in SUPPORTED_ASSET_EXTS:
+                continue
+            rel = p.relative_to(root).as_posix()
+            items.append({
+                "bucket": bucket,
+                "path": rel,
+                "abs_path": str(p),
+                "ext": p.suffix.lower(),
+                "size": p.stat().st_size,
+            })
+    return items
+
+
+def bucket_counts(files):
+    counts = {b: 0 for b in BUCKETS}
+    for f in files:
+        counts[f["bucket"]] += 1
+    return counts
+
+
+def cmd_status(root):
+    catalog = load_catalog(root)
+    files = scan_files(root)
+    counts = bucket_counts(files)
+    tracks = {}
+    for tid, info in catalog.get("tracks", {}).items():
+        pp_dir = info.get("past_papers_dir", "")
+        pp_count = sum(1 for f in files if pp_dir and f["path"].startswith(pp_dir.rstrip("/") + "/"))
+        syl = info.get("syllabus", "")
+        if syl and not (root / syl).resolve().is_relative_to(root):
+            raise ValueError("Syllabus outside knowledge base")
+        tracks[tid] = {
+            "name": info.get("name", tid),
+            "syllabus": syl,
+            "syllabus_exists": (root / syl).is_file() if syl else False,
+            "past_papers_dir": pp_dir,
+            "past_papers_count": pp_count,
+            "subjects": info.get("subjects", []),
+        }
+    return {
+        "configured": True,
+        "knowledge_base": str(root),
+        "counts": counts,
+        "preferred_sources": catalog.get("preferred_sources", {}),
+        "tracks": tracks,
+    }
+
+
+def cmd_list(root, track=None, kind=None):
+    catalog = load_catalog(root)
+    files = scan_files(root, kind=kind)
+    if track:
+        info = catalog.get("tracks", {}).get(track)
+        if not info:
+            raise ValueError(f"Unknown track: {track}")
+        allowed_prefixes = []
+        if info.get("syllabus"):
+            allowed_prefixes.append(info["syllabus"])
+        if info.get("past_papers_dir"):
+            allowed_prefixes.append(info["past_papers_dir"].rstrip("/") + "/")
+        if info.get("problem_banks_dir"):
+            allowed_prefixes.append(info["problem_banks_dir"].rstrip("/") + "/")
+        files = [
+            f for f in files
+            if any(f["path"] == pref or f["path"].startswith(pref) for pref in allowed_prefixes)
+            or track.lower() in f["path"].lower()
+        ]
+    return {"knowledge_base": str(root), "track": track, "kind": kind, "files": files}
+
+
+def cmd_syllabus(root, track):
+    catalog = load_catalog(root)
+    info = catalog.get("tracks", {}).get(track)
+    if not info:
+        raise ValueError(f"Unknown track: {track}. Available: {', '.join(sorted(catalog.get('tracks', {})))}")
+    syl_rel = info.get("syllabus", "")
+    syl_path = (root / syl_rel).resolve()
+    if not syl_path.is_relative_to(root):
+        raise ValueError("Syllabus outside knowledge base")
+    if not syl_path.is_file():
+        raise FileNotFoundError(f"Syllabus file missing: {syl_path}")
+    return {
+        "track": track,
+        "name": info.get("name", track),
+        "path": str(syl_path),
+        "content": syl_path.read_text(encoding="utf-8-sig"),
+    }
+
+
+def tokenize_queries(raw_queries):
+    tokens = []
+    for part in raw_queries:
+        for tok in re.split(r"[\s,，、;|/]+", part.strip()):
+            t = tok.casefold()
+            if t and t not in tokens:
+                tokens.append(t)
+    return tokens
+
+
+def cmd_search(root, queries, limit=20):
+    tokens = tokenize_queries(queries)
+    if not tokens:
+        raise ValueError("Empty search query")
+    all_files = scan_files(root)
+    counts = bucket_counts(all_files)
+    matches = []
+    for item in all_files:
+        score = 0
+        matched_tokens = set()
+        snippets = []
+        path_lower = item["path"].casefold()
+        for tok in tokens:
+            if tok in path_lower:
+                score += 4
+                matched_tokens.add(tok)
+        if item["ext"] in SUPPORTED_TEXT_EXTS and item["size"] <= 2_000_000:
+            try:
+                lines = Path(item["abs_path"]).read_text(encoding="utf-8-sig", errors="ignore").splitlines()
+            except OSError:
+                lines = []
+            for idx, line in enumerate(lines, 1):
+                line_lower = line.casefold()
+                line_hits = [tok for tok in tokens if tok in line_lower]
+                if line_hits:
+                    score += len(line_hits)
+                    matched_tokens.update(line_hits)
+                    if len(snippets) < 4:
+                        snippets.append({"line": idx, "text": line.strip()[:160]})
+        if matched_tokens:
+            score += len(matched_tokens) * 3
+            matches.append({
+                "score": score,
+                "matched_tokens": sorted(matched_tokens),
+                "bucket": item["bucket"],
+                "path": item["path"],
+                "abs_path": item["abs_path"],
+                "snippets": snippets,
+            })
+    matches.sort(key=lambda m: (-m["score"], m["path"]))
+    return {
+        "knowledge_base": str(root),
+        "queries": tokens,
+        "counts": counts,
+        "matches": matches[:limit],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("status", "list", "syllabus", "search"))
+    parser.add_argument("query", nargs="*", help="One or more search keywords (for search command)")
+    parser.add_argument("--root", required=True, type=Path, help="Local knowledge base directory")
+    parser.add_argument("--track", help="Track ID (e.g., science)")
+    parser.add_argument("--kind", choices=BUCKETS, help="Filter by bucket")
+    parser.add_argument("--limit", type=int, default=20, help="Max search results")
+    args = parser.parse_args()
+
+    try:
+        root = args.root.expanduser().resolve()
+        if not root.is_dir():
+            raise ValueError("Missing knowledge base directory")
+        if args.command == "status":
+            result = cmd_status(root)
+        elif args.command == "list":
+            result = cmd_list(root, track=args.track, kind=args.kind)
+        elif args.command == "syllabus":
+            if not args.track:
+                parser.exit(2, "--track is required for syllabus command\n")
+            result = cmd_syllabus(root, args.track)
+        else:
+            if not args.query:
+                parser.exit(2, "query is required for search command\n")
+            result = cmd_search(root, args.query, limit=args.limit)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        parser.exit(1, f"Knowledge base lookup failed: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()
