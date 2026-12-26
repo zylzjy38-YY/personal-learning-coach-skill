@@ -228,14 +228,25 @@ def search_groups(root, files, counts, groups, limit):
         text = document_text(item)
         prefix = text[:1024].casefold() if len(matches) > 1 else None
         folded = stats = None
-        if len(matches) > 1 and not shared_tokens and all(tok in prefix for tok in frequency):
+        path_terms = None
+        if not text and len(matches) > 1:
+            path = item["path"].casefold()
+            path_terms = {tok for tok in frequency if tok in path}
+            if not path_terms:
+                continue
+        elif len(matches) > 1 and not shared_tokens and all(tok in prefix for tok in frequency):
             stats = dense_line_stats(text, frequency)
         elif len(matches) > 1:
             folded = text.casefold()
             if shared_tokens:
                 stats = dense_shared_stats(text, frequency, prefix, folded, shared_tokens)
         for tokens, hits in matches.items():
-            if stats is None:
+            if path_terms is not None:
+                path_hits = path_terms.intersection(tokens)
+                if not path_hits:
+                    continue
+                match = finalize_match(item, tokens, 0, path_hits, [], path_hits=path_hits)
+            elif stats is None:
                 match = score_document(item, tokens, text, prefix=prefix, folded=folded)
             else:
                 match = score_shared_document(item, tokens, stats)
@@ -309,10 +320,11 @@ def score_shared_document(item, tokens, stats):
     return finalize_match(item, tokens, line_score, matched_tokens, ordered)
 
 
-def finalize_match(item, tokens, line_score, matched_tokens, snippets):
-    path_lower = item["path"].casefold()
-    path_hits = [tok for tok in tokens if tok in path_lower]
-    matched_tokens.update(path_hits)
+def finalize_match(item, tokens, line_score, matched_tokens, snippets, *, path_hits=None):
+    if path_hits is None:
+        path = item["path"].casefold()
+        path_hits = [tok for tok in tokens if tok in path]
+        matched_tokens.update(path_hits)
     score = line_score + len(path_hits) * 4
     if not matched_tokens:
         return None
