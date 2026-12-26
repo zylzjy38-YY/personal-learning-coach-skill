@@ -33,21 +33,29 @@ def load_catalog(root):
     return data
 
 
-def linked(path):
-    attrs = path.lstat()
+def linked(attrs):
     return stat.S_ISLNK(attrs.st_mode) or bool(
         getattr(attrs, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
     )
 
 
 def bucket_files(base):
-    for folder, dirs, files in os.walk(base):
-        parent = Path(folder)
-        dirs[:] = [d for d in dirs if not linked(parent / d)]
-        for name in files:
-            path = parent / name
-            if not linked(path) and path.is_file():
-                yield path
+    pending = [base]
+    while pending:
+        try:
+            with os.scandir(pending.pop()) as directory:
+                entries = list(directory)
+        except OSError:
+            # Match os.walk's default handling of inaccessible directories.
+            continue
+        for entry in entries:
+            attrs = entry.stat(follow_symlinks=False)
+            if linked(attrs):
+                continue
+            if stat.S_ISDIR(attrs.st_mode):
+                pending.append(Path(entry.path))
+            elif stat.S_ISREG(attrs.st_mode):
+                yield Path(entry.path), attrs.st_size
 
 
 def scan_files(root, kind=None):
@@ -57,9 +65,9 @@ def scan_files(root, kind=None):
     items = []
     for bucket in buckets:
         base = root / bucket
-        if not base.is_dir() or linked(base):
+        if not base.is_dir() or linked(base.lstat()):
             continue
-        for p in sorted(bucket_files(base)):
+        for p, size in sorted(bucket_files(base), key=lambda item: item[0]):
             if p.name.lower() == "readme.md" and bucket != "syllabi":
                 continue
             if p.suffix.lower() not in SUPPORTED_ASSET_EXTS:
@@ -70,7 +78,7 @@ def scan_files(root, kind=None):
                 "path": rel,
                 "abs_path": str(p),
                 "ext": p.suffix.lower(),
-                "size": p.stat().st_size,
+                "size": size,
             })
     return items
 
