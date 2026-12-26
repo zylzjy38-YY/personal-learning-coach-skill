@@ -39,15 +39,19 @@ def main(argv=None):
         return int(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
 
     local = unittest.TestSuite()
+    deferred = unittest.TestSuite()
     references = []
     for case in iter_cases(suite):
         name = case.id()
         if name.startswith("test_score_triggers.ScoreTests.") and name.endswith("_powershell"):
             references.append(name)
+        elif args.reference_workers == 1 and name.startswith("test_collect_predictions."):
+            deferred.addTest(case)
         else:
             local.addTest(case)
 
-    print(f"Running {local.countTestCases()} local and {len(references)} PowerShell tests.", flush=True)
+    local_count = local.countTestCases() + deferred.countTestCases()
+    print(f"Running {local_count} local and {len(references)} PowerShell tests.", flush=True)
     workers = args.reference_workers
     batches = [references[i::workers] for i in range(min(workers, len(references)))]
     with ThreadPoolExecutor(max_workers=args.reference_workers) as pool:
@@ -59,6 +63,8 @@ def main(argv=None):
             sys.stderr.flush()
             if result.returncode:
                 passed = False
+    if deferred.countTestCases() and not unittest.TextTestRunner(verbosity=2).run(deferred).wasSuccessful():
+        passed = False
     return int(not passed)
 
 
