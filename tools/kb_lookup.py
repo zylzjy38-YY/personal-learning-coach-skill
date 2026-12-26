@@ -227,12 +227,13 @@ def search_groups(root, files, counts, groups, limit):
     for item in (files if limit != 0 else ()):
         text = document_text(item)
         prefix = text[:1024].casefold() if len(matches) > 1 else None
-        folded = text.casefold() if len(matches) > 1 else None
-        stats = None
-        if shared_tokens:
-            stats = dense_shared_stats(text, frequency, prefix, folded, shared_tokens)
-        elif len(matches) > 1 and all(tok in prefix for tok in frequency):
+        folded = stats = None
+        if len(matches) > 1 and not shared_tokens and all(tok in prefix for tok in frequency):
             stats = dense_line_stats(text, frequency)
+        elif len(matches) > 1:
+            folded = text.casefold()
+            if shared_tokens:
+                stats = dense_shared_stats(text, frequency, prefix, folded, shared_tokens)
         for tokens, hits in matches.items():
             if stats is None:
                 match = score_document(item, tokens, text, prefix=prefix, folded=folded)

@@ -119,6 +119,9 @@ class SharedTermsTests(unittest.TestCase):
                 self.splits += 1
                 return super().splitlines()
 
+            def casefold(self):
+                raise AssertionError("unexpected whole-document casefold")
+
         counted = CountingText(text)
         with patch.object(kb, "document_text", return_value=counted):
             got = kb.cmd_search_batch(self.root, groups)
