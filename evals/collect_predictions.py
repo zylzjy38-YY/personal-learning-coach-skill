@@ -26,11 +26,20 @@ def wait_for_adapter(process, timeout, stop):
     raise CancelledError()
 
 
+def checked_lines(source, stop):
+    for line in source:
+        if stop.is_set():
+            raise CancelledError()
+        yield line
+
+
 def collect_batch(command, batch, timeout, number, stop):
     # Regular files avoid blocking on a full stdin pipe when an adapter hangs on Windows.
     with tempfile.TemporaryFile("w+", encoding="utf-8", newline="\n") as requests, \
             tempfile.TemporaryFile("w+", encoding="utf-8-sig") as responses:
         for key, prompt in batch.items():
+            if stop.is_set():
+                raise CancelledError()
             print(json.dumps({"case_id": key, "prompt": prompt}, ensure_ascii=False), file=requests)
         requests.seek(0)
         if stop.is_set():
@@ -48,7 +57,7 @@ def collect_batch(command, batch, timeout, number, stop):
             if code:
                 raise ValueError(f"Batch {number}: adapter failed with exit code {code}")
         responses.seek(0)
-        return load_predictions(responses, f"Batch {number}", batch)
+        return load_predictions(checked_lines(responses, stop), f"Batch {number}", batch)
 
 
 def collect(prompts, command, jobs, timeout, fail_fast=False):
