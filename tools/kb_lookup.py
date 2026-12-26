@@ -28,7 +28,7 @@ def load_catalog(root):
         if not isinstance(info, dict):
             raise ValueError("Invalid track")
         for field in ("syllabus", "past_papers_dir", "problem_banks_dir"):
-            if field in info and not isinstance(info[field], str):
+            if info.get(field) is not None and not isinstance(info[field], str):
                 raise ValueError(f"Invalid track path: {field}")
     return data
 
