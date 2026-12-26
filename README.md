@@ -34,6 +34,12 @@ skills/
 
 `plugins/personal-learning-coach/` 是 Codex marketplace 实际安装的插件根目录。仓库根目录的 `skills/` 保留原有公开路径兼容性；两处 Skill 必须逐文件一致，不能分别维护或削弱教学规则。`SKILL.md` 包含名称、触发范围和核心指令，`references/` 保存按需读取的详细教学协议，`agents/openai.yaml` 提供界面元数据。
 
+### 一次检查两份技能目录
+
+提交技能改动前，用 Python 3.9 及以上版本运行 `python evals/check_skill_package.py`。命令一次检查两个目录的相对路径、文件字节、三个教练的入口和界面元数据文件是否齐全，以及入口中形如 `[名称](references/file.md)` 的本地链接是否指向已有文件。检查只读，遇到差异会列出路径并返回非零退出码。它不读取个人学习进度，也不调用模型。
+
+可用 `python evals/test_check_skill_package.py` 运行离线回归测试。
+
 ## 安装到 Codex
 
 需要已支持 `codex plugin` 的 Codex CLI。先添加本仓库的 Git marketplace，再安装插件：
