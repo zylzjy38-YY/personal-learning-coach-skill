@@ -13,6 +13,7 @@ import stat
 SUPPORTED_TEXT_EXTS = {".md", ".txt", ".json", ".yaml", ".yml", ".csv"}
 SUPPORTED_ASSET_EXTS = SUPPORTED_TEXT_EXTS | {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".docx"}
 BUCKETS = ("syllabi", "past-papers", "textbooks", "problem-banks")
+OTHER_LINE_BREAKS = "\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 
 def load_catalog(root):
@@ -161,14 +162,35 @@ def tokenize_queries(raw_queries):
     return tokens
 
 
+def sparse_lines(text, folded, token):
+    # Jump over unmatched lines without building a list for the whole document.
+    cursor = 0
+    number = 1
+    while (hit := folded.find(token, cursor)) >= 0:
+        number += text.count("\n", cursor, hit)
+        start = text.rfind("\n", 0, hit) + 1
+        end = text.find("\n", hit)
+        if end < 0:
+            yield number, text[start:]
+            return
+        yield number, text[start:end]
+        cursor = end + 1
+        number += 1
+
+
 def matching_lines(text, tokens):
-    # Dense hits need the line scan anyway. Avoid folding the whole document twice.
     prefix = text[:1024].casefold()
     if not any(tok in prefix for tok in tokens):
         folded = text.casefold()
         if not any(tok in folded for tok in tokens):
             return ()
-    return text.splitlines()
+        # Only index the original text when case folding preserves offsets.
+        # Keep splitlines for dense hits and non-LF line endings.
+        if (len(tokens) == 1 and (text.isascii() or text == folded)
+                and folded.count(tokens[0]) < 32
+                and not any(char in text for char in OTHER_LINE_BREAKS)):
+            return sparse_lines(text, folded, tokens[0])
+    return enumerate(text.splitlines(), 1)
 
 
 def cmd_search(root, queries, limit=20):
@@ -192,7 +214,7 @@ def cmd_search(root, queries, limit=20):
                 text = Path(item["abs_path"]).read_text(encoding="utf-8-sig", errors="ignore")
             except OSError:
                 text = ""
-            for idx, line in enumerate(matching_lines(text, tokens), 1):
+            for idx, line in matching_lines(text, tokens):
                 line_lower = line.casefold()
                 has_hit = False
                 for tok in tokens:
