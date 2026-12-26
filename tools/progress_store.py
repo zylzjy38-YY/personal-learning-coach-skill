@@ -235,6 +235,17 @@ def validate_plan(tree, base, cid, *, index=None):
     return plan
 
 
+def has_conflict_markers(raw):
+    if (raw.startswith((b"<<<<<<< ", b">>>>>>> ", b"=======\n", b"=======\r\n"))
+            or raw in (b"=======", b"=======\r")
+            or b"\n<<<<<<< " in raw or b"\n>>>>>>> " in raw):
+        return True
+    if b"\n=======" not in raw:
+        return False
+    return (b"\n=======\n" in raw or b"\n=======\r\n" in raw
+            or raw.endswith((b"\n=======", b"\n=======\r")))
+
+
 def validate(tree):
     require(len({p.casefold() for p in tree}) == len(tree), "case-colliding state paths")
     registry = courses(tree)
@@ -291,7 +302,7 @@ def validate(tree):
             raise Invalid("missing chapters.json")
     for name, raw in tree.items():
         if "/archive/" not in name:
-            require(not re.search(rb"(?m)^(<<<<<<< |=======\r?$|>>>>>>> )", raw), "unresolved merge markers: " + name)
+            require(not has_conflict_markers(raw), "unresolved merge markers: " + name)
     return registry
 
 
