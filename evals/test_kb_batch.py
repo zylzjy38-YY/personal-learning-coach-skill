@@ -51,11 +51,18 @@ class BatchSearchTests(unittest.TestCase):
             reads.append(path)
             return original_read(path, *args, **kwargs)
         with patch.object(kb, "scan_files", wrapped_scan), patch.object(Path, "read_text", wrapped_read):
-            kb.cmd_search_batch(self.root, ["alpha", "alpha", "数学"])
+            full = kb.cmd_search_batch(self.root, ["alpha", "alpha", "数学"])
         expected = [Path(item["abs_path"]) for item in scans[0] if item["ext"] in kb.SUPPORTED_TEXT_EXTS]
         self.assertEqual(len(scans), 1)
         self.assertEqual(reads, expected)
         self.assertEqual(len(reads), 66)
+        self.assertEqual(full[0]["counts"], {"syllabi": 0, "past-papers": 67, "textbooks": 0, "problem-banks": 0})
+        with patch.object(Path, "read_text", side_effect=AssertionError):
+            zero = kb.cmd_search_batch(self.root, ["alpha", "alpha", "数学"], limit=0)
+        self.assertEqual(len(zero), 3)
+        for result in zero:
+            self.assertEqual(result["counts"], full[0]["counts"])
+            self.assertEqual(result["matches"], [])
 
     def test_empty_query_is_rejected_before_scan(self):
         for queries in ([], ["alpha", " ， "]):
