@@ -136,21 +136,34 @@ def assessment_numbers(raw, cid):
     if first < 0:
         return
     pattern = re.compile(re.escape(prefix) + r"(\d+)")
+    can_overlap = "AS-" in prefix[1:]
     digit_limit = sys.get_int_max_str_digits() if hasattr(sys, "get_int_max_str_digits") else 0
     carry = ""
     for chunk in decoded_chunks(raw, first):
         block = carry + chunk
-        # Carry an unfinished decimal run or just enough text for a split prefix.
-        last = block.rfind(prefix)
-        if last >= 0 and (block.endswith(prefix) or block[last + len(prefix):].isdecimal()):
-            carry = block[last:]
-            if digit_limit and len(carry) - len(prefix) > digit_limit:
-                # Raise the usual conversion error before buffering more digits.
-                int(carry[len(prefix):])
-            block = block[:last]
+        # Complete lines cannot share a match with the next chunk.
+        boundary = block.rfind("\n") + 1
+        # A prefix with no inner AS- also gives a safe cut on long single lines.
+        if not boundary and not can_overlap:
+            boundary = block.rfind(prefix)
+        if boundary > 0:
+            yield from map(int, pattern.findall(block, 0, boundary))
+            carry = block[boundary:]
+            continue
+        # Prefixes may overlap. Only retain text after the last consumed match.
+        consumed = 0
+        for match in pattern.finditer(block):
+            if match.end() == len(block):
+                if digit_limit and len(match[1]) > digit_limit:
+                    int(match[1])
+                carry = block[match.start():]
+                break
+            yield int(match[1])
+            consumed = match.end()
         else:
-            carry = block[-len(prefix):]
-        yield from map(int, pattern.findall(block))
+            carry = block[max(consumed, len(block) - len(prefix)):]
+        # A match retains its entire input, including a potentially long digit run.
+        match = None
     yield from map(int, pattern.findall(carry))
 
 
