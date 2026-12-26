@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 if __package__:
     from . import score_triggers
@@ -62,6 +63,25 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Accuracy: 1/1", result.stdout)
         self.assertIn("<none> -> <none>: 1", result.stdout)
+
+    def test_collection_retains_prompts_while_scoring_drops_them(self):
+        prompt = "  原始提示\n第二行  " * 1000
+        self.write(self.cases, dict(self.case, prompt=prompt))
+        full = score_triggers.load_cases(self.cases)["a"]
+        compact = score_triggers.load_cases(self.cases, keep_prompts=False)["a"]
+        self.assertEqual(full.prompt, prompt)
+        self.assertEqual(compact, full._replace(prompt=None))
+        with mock.patch.object(score_triggers, "load_cases", wraps=score_triggers.load_cases) as load:
+            self.assertEqual(self.score().returncode, 0)
+        load.assert_called_once_with(self.cases, keep_prompts=False)
+
+    def test_dropping_prompts_preserves_validation(self):
+        for prompt in ("", " \t\n", 123, None, ["text"]):
+            with self.subTest(prompt=prompt):
+                self.write(self.cases, dict(self.case, prompt=prompt))
+                for keep in (True, False):
+                    with self.assertRaisesRegex(ValueError, "empty or invalid prompt"):
+                        score_triggers.load_cases(self.cases, keep_prompts=keep)
 
     def test_multi_file_checks_every_threshold_independently(self):
         wrong = self.predictions.with_name("wrong answer.jsonl")
