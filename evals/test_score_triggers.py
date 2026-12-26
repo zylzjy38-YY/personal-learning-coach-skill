@@ -128,6 +128,29 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(self.score().returncode, 2)
         self.assertEqual(run_scorer("--validate-only", "--minimum-accuracy", "1").returncode, 2)
 
+    def test_stream_bom_errors_match_json_loads_and_line_numbers(self):
+        for prefix in ("\ufeff", " \ufeff"):
+            line = prefix + '{"case_id":"B","predicted_skill":null}'
+            with self.subTest(prefix=prefix):
+                with self.assertRaises(ValueError) as original:
+                    json.loads(line, object_pairs_hook=score_triggers.unique_fields)
+                stream = io.StringIO('{"case_id":"A","predicted_skill":null}\n\n' + line)
+                with self.assertRaises(ValueError) as actual:
+                    list(score_triggers.rows(stream, "predictions.jsonl", ("case_id", "predicted_skill")))
+                self.assertEqual(str(actual.exception), f"predictions.jsonl:3: {original.exception}")
+
+    def test_stream_preserves_whitespace_header_bom_and_nested_duplicates(self):
+        self.predictions.write_text(
+            ' \t{"case_id":"A","predicted_skill":null,"meta":{"left":1,"right":2}} \t \n'
+            "\n"
+            " \t \n"
+            '{"case_id":"A","predicted_skill":null,"meta":{"left":1,"left":2}}\n',
+            encoding="utf-8-sig",
+        )
+        result = self.score()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("predictions.jsonl:4: duplicate JSON field", result.stderr)
+
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is needed for the cross-check")
     def test_threshold_failure_and_mismatches_match_powershell(self):
         skill = "computer-science-learning-coach"
