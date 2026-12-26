@@ -4,7 +4,6 @@ import json
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 import subprocess
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -16,22 +15,34 @@ else:
 
 class ReplayTests(unittest.TestCase):
     def test_default_keeps_labels_private_and_does_not_launch_codex(self):
-        with patch.object(subprocess, "run", side_effect=AssertionError), redirect_stdout(io.StringIO()):
-            self.assertEqual(replay.main([]), 0)
-        case = dict(id="D-hidden", state="state-boundary", ask="request-boundary",
-                    answer=["practice", 937, False, False])
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            prompt, markers, _ = replay.prepare(work, {case["id"]: case}, "candidate")
+        prepare = replay.prepare
+
+        def inspect(work, batch, variant):
+            sentinel = dict(id="private-case-id", state="state-boundary", ask="request-boundary",
+                            answer=["practice", 937, False, False])
+            prompt, markers, reader = prepare(work, {sentinel["id"]: sentinel, **batch}, variant)
+            files = {path.relative_to(work): path.read_text(encoding="utf-8-sig")
+                     for path in work.rglob("*") if path.is_file()}
             self.assertIn("request-boundary", prompt)
+            self.assertIn(reader, prompt)
             self.assertNotIn("state-boundary", prompt)
             for key, name in (("agents", "AGENTS.md"), ("system", "system.md"),
                               ("policy", "policy.md"), ("states", "本轮 [记录].jsonl")):
-                self.assertIn(markers[key], (work / name).read_text(encoding="utf-8-sig"))
-            self.assertIn("state-boundary", (work / "本轮 [记录].jsonl").read_text(encoding="utf-8-sig"))
-            for data in [prompt, *(p.read_text(encoding="utf-8-sig") for p in work.rglob("*") if p.is_file())]:
-                self.assertNotIn("D-hidden", data)
+                self.assertIn(markers[key], files[Path(name)])
+            self.assertIn("state-boundary", files[Path("本轮 [记录].jsonl")])
+            for data in (prompt, *files.values()):
+                self.assertNotIn(sentinel["id"], data)
                 self.assertNotIn('"answer"', data)
+                self.assertNotIn(json.dumps(sentinel["answer"]), data)
+            return prompt, markers, reader
+
+        with patch.object(replay, "prepare", side_effect=inspect) as build, \
+             patch.object(subprocess, "run", side_effect=AssertionError) as run, \
+             redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(replay.main([]), 0)
+            build.assert_called_once()
+            run.assert_not_called()
+            self.assertNotIn("private-case-id", stdout.getvalue())
 
     def test_wrong_numbers_do_not_pass_as_flags_and_answers_are_keyed(self):
         row = ["practice", 1, False, False]
@@ -48,7 +59,8 @@ class ReplayTests(unittest.TestCase):
 
     def test_refuse_non_subscription_before_exec(self):
         login = subprocess.CompletedProcess([], 0, b"Logged in using an API key", b"")
-        with patch.object(replay.shutil, "which", return_value="codex"), \
+        with patch.object(replay, "prepare", return_value=("prompt", {}, "reader")), \
+             patch.object(replay.shutil, "which", return_value="codex"), \
              patch.object(subprocess, "run", return_value=login) as run, \
              redirect_stderr(io.StringIO()):
             self.assertEqual(replay.main(["--codex"]), 2)
@@ -57,18 +69,22 @@ class ReplayTests(unittest.TestCase):
     def test_reject_unverified_context_even_if_all_decisions_match(self):
         cases = {"D1": {"state": "submitted", "ask": "stop", "answer": ["pause", 0, False, False]}}
 
-        def simulate(work, prompt, model):
-            result = {"items": {"1": cases["D1"]["answer"]}}
-            return result, [prompt.splitlines()[1]], 0, 0.1
-
-        stdout = io.StringIO()
+        markers = {key: "ctx-" + key for key in ("agents", "policy", "system", "states")}
         with patch.object(replay, "load_cases", return_value=cases), \
-             patch.object(replay, "run_codex", side_effect=simulate), redirect_stdout(stdout):
-            self.assertEqual(replay.main(["--codex"]), 2)
-        report = json.loads(stdout.getvalue())
-        self.assertFalse(report["verified"])
-        self.assertEqual(report["correct"], 1)
-        self.assertCountEqual(report["missing"], ["agents", "policy", "system", "states"])
+             patch.object(replay, "prepare", return_value=("prompt", markers, "reader")), \
+             patch.object(replay, "run_codex") as run:
+            for missing in [[], list(markers)] + [[key] for key in markers]:
+                with self.subTest(missing=missing), redirect_stdout(io.StringIO()) as stdout:
+                    result = {k: v for k, v in markers.items() if k not in missing}
+                    result["items"] = {"1": cases["D1"]["answer"]}
+                    run.return_value = result, ["reader"], 0, 0.1
+                    self.assertEqual(replay.main(["--codex"]), 2 if missing else 0)
+                    report = json.loads(stdout.getvalue())
+                    self.assertEqual(report["verified"], not missing)
+                    self.assertEqual(report["correct"], 1)
+                    self.assertTrue(report["reader_matched"])
+                    self.assertEqual(report["failed_calls"], 0)
+                    self.assertCountEqual(report["missing"], missing)
 
     def test_pair_exec_metadata_with_commands_and_reject_truncated_traces(self):
         meta = dict(id="a", type="tool_call", tool="exec")
