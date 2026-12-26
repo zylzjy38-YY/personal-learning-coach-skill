@@ -238,8 +238,16 @@ def validate_plan(tree, base, cid, *, index=None):
 def validate(tree):
     require(len({p.casefold() for p in tree}) == len(tree), "case-colliding state paths")
     registry = courses(tree)
+    files_by_course = {}
+    for name in tree:
+        # courses() requires exactly two directory components.
+        parts = name.split("/", 2)
+        if len(parts) == 3:
+            base = f"{parts[0]}/{parts[1]}/"
+            files_by_course.setdefault(base, []).append(name)
     for cid, course in registry.items():
         base = course["path"]
+        files = files_by_course.get(base, ())
         current = text(tree, base + "current.md")
         require(field(current, "Course ID") == cid, "current identity mismatch: " + cid)
         version = field(current, "Schema version", "1")
@@ -255,7 +263,7 @@ def validate(tree):
         text(tree, base + "history.md")
         evidence_ids, numbers = set(), []
         index = EvidenceIndex(tree)
-        for name in tree:
+        for name in files:
             if not name.startswith(base + "evidence/") or not name.endswith(".md"):
                 continue
             shard = re.fullmatch(r"(\d+)-(\d+)\.md", name.rsplit("/", 1)[-1])
@@ -275,8 +283,9 @@ def validate(tree):
         require(field(current, "Next evidence shard") == f"evidence/{lo:04d}-{lo+99:04d}.md", "invalid next shard")
         assessment = field(current, "Next assessment number", "")
         require(assessment.isdigit() and int(assessment) > 0, "invalid assessment counter")
-        used_assessments = [int(n) for name, data in tree.items() if name.startswith(base)
-                            for n in re.findall(r"AS-" + re.escape(cid) + r"-(\d+)", data.decode("utf-8-sig"))]
+        used_assessments = [int(n) for name in files
+                            for n in re.findall(r"AS-" + re.escape(cid) + r"-(\d+)",
+                                                tree[name].decode("utf-8-sig"))]
         require(int(assessment) > max(used_assessments, default=0), "assessment counter already used")
         for match in REF.finditer(current):
             check_ref(tree, base, match[0], index=index)
