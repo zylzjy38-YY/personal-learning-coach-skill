@@ -1,10 +1,16 @@
-"""End-to-end, offline checks using a local adapter with no model credentials."""
+"""Offline CLI and in-process validation checks with no model credentials."""
+import contextlib
+import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+import collect_predictions as collector
 
 HERE = Path(__file__).resolve().parent
 ADAPTER = r"""
@@ -37,26 +43,39 @@ if mode == "barrier":
         time.sleep(0.02)
 if mode == "race":
     Path("predictions file.jsonl").write_text("another writer")
-if mode == "duplicate":
-    requests.append(requests[0])
-if mode == "missing":
-    requests.pop()
-if mode == "foreign":
-    requests[0]["case_id"] = "not-issued"
 if mode == "malformed":
     print("oops")
 for q in reversed(requests):
     prediction = "mathematics-learning-coach" if q["prompt"] == "中文\n样本" else None
     row = {"case_id": q["case_id"], "predicted_skill": prediction}
-    if mode == "no-choice":
-        del row["predicted_skill"]
-    if mode == "invalid-skill":
-        row["predicted_skill"] = "made-up"
-    if mode == "repeated-key":
-        print(json.dumps(row)[:-1] + ',"predicted_skill":null}')
-        continue
     print(json.dumps(row))
 """
+
+
+def fake_adapter(mode, issued):
+    """Supply malformed rows through the real temporary output stream."""
+    def run(command, *, stdin, stdout):
+        ids = [json.loads(line)["case_id"] for line in stdin]
+        issued.extend(ids)
+        rows = [{"case_id": key, "predicted_skill": None} for key in ids]
+        if mode == "duplicate":
+            rows.append(rows[0])
+        elif mode == "missing":
+            rows.pop()
+        elif mode == "foreign":
+            rows.append({"case_id": "not-issued", "predicted_skill": None})
+        elif mode == "no-choice":
+            del rows[0]["predicted_skill"]
+        elif mode == "invalid-skill":
+            rows[0]["predicted_skill"] = "made-up"
+        for row in rows:
+            text = json.dumps(row)
+            if mode == "repeated-key":
+                text = text[:-1] + ',"predicted_skill":null}'
+            print(text, file=stdout)
+        return contextlib.nullcontext(mock.Mock(**{"wait.return_value": 0}))
+
+    return run
 
 
 class CollectionTests(unittest.TestCase):
@@ -73,14 +92,18 @@ class CollectionTests(unittest.TestCase):
             prompt="中文\n样本" if i % 2 else f"line {i}", notes="private"
         ), ensure_ascii=False) for i in range(7)), encoding="utf-8-sig")
 
-    def invoke(self, mode="normal", jobs=3, timeout=20, fail_fast=False, runner_timeout=35):
-        command = [
-            sys.executable, "-B", str(HERE / "collect_predictions.py"), "--output", str(self.output),
-            "--cases-path", str(self.cases), "--jobs", str(jobs), "--timeout", str(timeout),
+    def cli_args(self, mode="normal", jobs=3, timeout=20, fail_fast=False):
+        args = [
+            "--output", str(self.output), "--cases-path", str(self.cases),
+            "--jobs", str(jobs), "--timeout", str(timeout),
         ]
         if fail_fast:
-            command.append("--fail-fast")
-        command.extend(["--", sys.executable, str(self.adapter), mode])
+            args.append("--fail-fast")
+        return args + ["--", sys.executable, str(self.adapter), mode]
+
+    def invoke(self, mode="normal", jobs=3, timeout=20, fail_fast=False, runner_timeout=35):
+        command = [sys.executable, "-B", str(HERE / "collect_predictions.py"),
+                   *self.cli_args(mode, jobs, timeout, fail_fast)]
         # A stalled adapter may inherit stderr. Don't wait for its pipe after a timeout.
         with tempfile.TemporaryFile() as errors:
             result = subprocess.run(command, cwd=self.root, stdout=subprocess.PIPE,
@@ -88,6 +111,15 @@ class CollectionTests(unittest.TestCase):
             errors.seek(0)
             result.stderr = errors.read()
             return result
+
+    def main_exit_2(self, args):
+        stderr = io.StringIO()
+        with mock.patch.object(sys, "argv", ["collect_predictions.py", *args]), \
+                contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(SystemExit) as raised:
+            collector.main()
+        self.assertEqual(raised.exception.code, 2)
+        return stderr.getvalue()
 
     def test_anonymous_balanced_batches_and_order(self):
         result = self.invoke("barrier")
@@ -107,12 +139,41 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(serial, self.output.read_bytes())
 
     def test_never_publish_partial_predictions(self):
-        for mode in ("duplicate", "missing", "foreign", "malformed", "no-choice", "exit",
-                     "invalid-skill", "repeated-key", "timeout"):
+        expected_errors = {
+            "malformed": b"Batch ",
+            "exit": b"adapter failed with exit code 23",
+            "timeout": b"adapter timed out",
+        }
+        for mode in ("malformed", "exit", "timeout"):
             with self.subTest(mode=mode):
                 result = self.invoke(mode, jobs=2, timeout=0.1 if mode == "timeout" else 20)
-                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(expected_errors[mode], result.stderr)
                 self.assertFalse(self.output.exists())
+
+    def test_in_process_rejects_invalid_adapter_fields_without_publishing(self):
+        error_patterns = {
+            "duplicate": r"Batch [12]:\d+: duplicate prediction for ([0-9a-f]{32})",
+            "missing": r"Missing predictions: ([0-9a-f]{32})",
+            "foreign": r"Unknown prediction case_ids: not-issued",
+            "no-choice": r"Batch [12]:\d+: missing predicted_skill",
+            "invalid-skill": r"Batch [12]:\d+: invalid skill",
+            "repeated-key": r"Batch [12]:\d+: duplicate JSON field",
+        }
+        for mode, pattern in error_patterns.items():
+            with self.subTest(mode=mode):
+                issued = []
+                with mock.patch.object(collector.subprocess, "Popen",
+                                       fake_adapter(mode, issued)):
+                    error = self.main_exit_2(self.cli_args(mode=mode, jobs=2))
+                self.assertFalse(self.output.exists())
+                self.assertRegex(error, pattern)
+                self.assertEqual(len(issued), 7)
+                self.assertEqual(len(set(issued)), 7)
+                self.assertTrue(all(re.fullmatch(r"[0-9a-f]{32}", key) for key in issued))
+                match = re.search(r"([0-9a-f]{32})", error)
+                if match:
+                    self.assertIn(match.group(1), issued)
 
     def test_concurrent_writer_wins_without_being_overwritten(self):
         result = self.invoke("race", jobs=1)
@@ -134,15 +195,26 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(len(list(self.root.glob("*.batch"))), 2)
 
     def test_preflight_rejects_invalid_jobs_cases_and_existing_output(self):
-        for jobs in (0, 9):
-            self.assertNotEqual(self.invoke(jobs=jobs).returncode, 0)
-        self.output.write_text("keep", encoding="utf-8")
-        self.assertNotEqual(self.invoke().returncode, 0)
-        self.assertEqual(self.output.read_text(encoding="utf-8"), "keep")
-        self.output = self.root / "new.jsonl"
-        first = dict(case_id="a", prompt="x", category="test", expected_skill=None)
-        self.cases.write_text(json.dumps(first) + "\n" + json.dumps(dict(first, case_id="A")))
-        self.assertNotEqual(self.invoke().returncode, 0)
+        with mock.patch.object(collector.subprocess, "Popen",
+                               side_effect=AssertionError("adapter must not start")) as start:
+            for jobs in (0, 9):
+                with self.subTest(jobs=jobs):
+                    error = self.main_exit_2(self.cli_args(jobs=jobs))
+                    self.assertIn("--jobs", error)
+                    self.assertIn("invalid choice", error)
+                    self.assertFalse(self.output.exists())
+            self.output.write_text("keep", encoding="utf-8")
+            error = self.main_exit_2(self.cli_args())
+            self.assertIn("--output must be a new file in an existing directory", error)
+            self.assertEqual(self.output.read_text(encoding="utf-8"), "keep")
+            self.output = self.root / "new.jsonl"
+            first = dict(case_id="a", prompt="x", category="test", expected_skill=None)
+            self.cases.write_text(json.dumps(first) + "\n" +
+                                  json.dumps(dict(first, case_id="A")))
+            error = self.main_exit_2(self.cli_args())
+            self.assertIn("duplicate case_id A", error)
+            self.assertFalse(self.output.exists())
+            start.assert_not_called()
         self.assertFalse(list(self.root.glob("*.batch")))
 
 
