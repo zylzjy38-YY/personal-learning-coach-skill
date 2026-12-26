@@ -108,9 +108,8 @@ class SharedTermsTests(unittest.TestCase):
     def test_disjoint_prefix_hits_share_one_line_scan(self):
         groups = ["harbor lantern", "quartz meadow", "velvet canyon", "willow thicket"]
         block = "\n".join(groups)
-        text = block + "\n" + "filler\n" * 200 + block
+        text = block + "\n" + "filler\n" * 200 + block + "\nStraße"
         (self.papers / "prefix.txt").write_text(text, encoding="utf-8")
-        expected = [kb.cmd_search(self.root, [query]) for query in groups]
 
         class CountingText(str):
             splits = 0
@@ -122,11 +121,15 @@ class SharedTermsTests(unittest.TestCase):
             def casefold(self):
                 raise AssertionError("unexpected whole-document casefold")
 
-        counted = CountingText(text)
-        with patch.object(kb, "document_text", return_value=counted):
-            got = kb.cmd_search_batch(self.root, groups)
-        self.assertEqual(got, expected)
-        self.assertEqual(counted.splits, 1)
+        partial = ["harbor STRASSE", "missing quartz", "velvet prefix", "willow absent"]
+        for queries in (groups, partial):
+            with self.subTest(queries=queries):
+                expected = [kb.cmd_search(self.root, [query]) for query in queries]
+                counted = CountingText(text)
+                with patch.object(kb, "document_text", return_value=counted):
+                    got = kb.cmd_search_batch(self.root, queries)
+                self.assertEqual(got, expected)
+                self.assertEqual(counted.splits, 1)
 
     def test_shared_counts_dedupe_snippets_and_truncate_at_four(self):
         (self.papers / "topic.txt").write_text(
