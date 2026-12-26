@@ -224,7 +224,7 @@ def search_groups(root, files, counts, groups, limit):
     frequency = Counter(tok for group in matches for tok in group) if len(matches) > 1 else {}
     shared_tokens = tuple(tok for tok, count in frequency.items() if count > 1)
     trim_at = max(64, 2 * limit) if limit is not None and limit >= 0 else None
-    for item in files:
+    for item in (files if limit != 0 else ()):
         text = document_text(item)
         prefix = text[:1024].casefold() if len(matches) > 1 else None
         folded = text.casefold() if len(matches) > 1 else None
