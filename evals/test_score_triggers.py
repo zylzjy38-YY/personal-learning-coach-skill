@@ -1,4 +1,5 @@
 """Offline checks. The fixed null predictions here are fixtures, never model results."""
+import io
 import json
 import re
 import shutil
@@ -6,7 +7,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+
+if __package__:
+    from . import score_triggers
+else:
+    import score_triggers
 
 HERE = Path(__file__).resolve().parent
 PYTHON = [sys.executable, str(HERE / "score_triggers.py")]
@@ -16,6 +23,18 @@ POWERSHELL = ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File",
 
 def run(*args):
     return subprocess.run(args, capture_output=True, encoding="utf-8", errors="replace")
+
+
+def run_scorer(*args):
+    """Exercise the real parser and scorer without starting Python for each input."""
+    argv = [str(arg) for arg in args]
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with redirect_stdout(stdout), redirect_stderr(stderr):
+        try:
+            status = score_triggers.main(argv)
+        except SystemExit as error:  # argparse exits on invalid input
+            status = error.code
+    return subprocess.CompletedProcess(argv, status, stdout.getvalue(), stderr.getvalue())
 
 
 class ScoreTests(unittest.TestCase):
@@ -32,11 +51,14 @@ class ScoreTests(unittest.TestCase):
         path.write_text("\n" + "\n".join(json.dumps(r, ensure_ascii=False) for r in rows),
                         encoding="utf-8-sig")
 
-    def score(self, *args):
-        return run(*PYTHON, "--cases-path", self.cases, "--predictions-path", self.predictions, *args)
+    def score(self, *args, cli=False):
+        arguments = ("--cases-path", self.cases, "--predictions-path", self.predictions, *args)
+        if cli:  # Keep process-level coverage for exit codes 0, 1 and 2.
+            return run(*PYTHON, *arguments)
+        return run_scorer(*arguments)
 
     def test_single_case_bom_blanks_and_aliases(self):
-        result = self.score()
+        result = self.score(cli=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Accuracy: 1/1", result.stdout)
         self.assertIn("<none> -> <none>: 1", result.stdout)
@@ -45,8 +67,8 @@ class ScoreTests(unittest.TestCase):
         wrong = self.predictions.with_name("wrong answer.jsonl")
         self.write(wrong, dict(case_id="A", predicted_skill="mathematics-learning-coach"))
         for files in ((wrong, self.predictions), (self.predictions, wrong)):
-            result = run(*PYTHON, "--cases-path", self.cases, "--predictions-path", *files,
-                         "--minimum-accuracy", "0.5")
+            result = run_scorer("--cases-path", self.cases, "--predictions-path", *files,
+                                "--minimum-accuracy", "0.5")
             self.assertEqual(result.returncode, 1)
             self.assertEqual(result.stdout.count("Validated 1 trigger cases."), 1)
             self.assertEqual(result.stdout.count("Accuracy: 1/1"), 1)
@@ -58,7 +80,7 @@ class ScoreTests(unittest.TestCase):
         bad = self.predictions.with_name("broken.jsonl")
         self.write(self.predictions, dict(case_id="A", predicted_skill="mathematics-learning-coach"))
         self.write(bad, dict(case_id="A", predicted_skill="unknown"))
-        result = self.score(bad)
+        result = self.score(bad, cli=True)
         self.assertEqual(result.returncode, 2)
         self.assertIn("broken.jsonl:2", result.stderr)
         self.assertIn("Accuracy: 0/1", result.stdout)
@@ -76,7 +98,7 @@ class ScoreTests(unittest.TestCase):
         result = self.score("--minimum-accuracy", "0.5")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("B\ttest\tmathematics-learning-coach\t<none>", result.stdout)
-        self.assertEqual(self.score("--minimum-accuracy", "0.50001").returncode, 1)
+        self.assertEqual(self.score("--minimum-accuracy", "0.50001", cli=True).returncode, 1)
         for threshold in ("-0.1", "1.1", "nan"):
             self.assertEqual(self.score("--minimum-accuracy", threshold).returncode, 2)
 
@@ -85,7 +107,7 @@ class ScoreTests(unittest.TestCase):
                      [dict(self.case, expected_skill="unknown")], [self.case, dict(self.case, case_id="a")]]:
             with self.subTest(rows=rows):
                 self.write(self.cases, *rows)
-                result = run(*PYTHON, "--cases-path", self.cases, "--validate-only")
+                result = run_scorer("--cases-path", self.cases, "--validate-only")
                 self.assertEqual(result.returncode, 2)
         self.cases.write_text("\n{", encoding="utf-8")
         self.assertIn("case data.jsonl:2", self.score().stderr)
@@ -104,7 +126,7 @@ class ScoreTests(unittest.TestCase):
         self.write(self.cases, dict(self.case, case_id="straße"))
         self.write(self.predictions, dict(case_id="strasse", predicted_skill=None))
         self.assertEqual(self.score().returncode, 2)
-        self.assertEqual(run(*PYTHON, "--validate-only", "--minimum-accuracy", "1").returncode, 2)
+        self.assertEqual(run_scorer("--validate-only", "--minimum-accuracy", "1").returncode, 2)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is needed for the cross-check")
     def test_threshold_failure_and_mismatches_match_powershell(self):
@@ -126,7 +148,7 @@ class ScoreTests(unittest.TestCase):
         self.write(self.predictions, *(dict(case_id=json.loads(line)["case_id"], predicted_skill=None)
                                         for line in reversed(cases) if line.strip()))
         original = run(*POWERSHELL, "-PredictionsPath", self.predictions, "-MinimumAccuracy", "0")
-        fast = run(*PYTHON, "--predictions-path", self.predictions, "--minimum-accuracy", "0")
+        fast = run_scorer("--predictions-path", self.predictions, "--minimum-accuracy", "0")
         for result in (original, fast):
             self.assertEqual(result.returncode, 0, result.stderr)
 
