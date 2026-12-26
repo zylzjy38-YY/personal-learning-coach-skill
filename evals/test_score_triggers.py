@@ -134,7 +134,11 @@ class ScoreTests(unittest.TestCase):
         self.write(self.cases, dict(self.case, expected_skill=skill), dict(self.case, case_id="B"))
         self.write(self.predictions, dict(case_id="b", predicted_skill=skill),
                    dict(case_id="a", predicted_skill=skill))
-        original = run(*POWERSHELL, "-CasesPath", self.cases, "-PredictionsPath", self.predictions)
+        # The reference reader also accepts a BOM and an array on a single line.
+        reference = self.predictions.with_suffix(".utf16")
+        rows = [json.loads(line) for line in self.predictions.read_text("utf-8-sig").splitlines() if line]
+        reference.write_text("\n" + json.dumps(rows), encoding="utf-16")
+        original = run(*POWERSHELL, "-CasesPath", self.cases, "-PredictionsPath", reference)
         for result in (original, self.score()):
             self.assertEqual(result.returncode, 1)
             self.assertIn("Accuracy: 1/2", result.stdout)

@@ -24,18 +24,17 @@ function Read-JsonLines {
         throw "JSONL file not found: $Path"
     }
 
-    $items = @()
+    $resolvedPath = Resolve-Path -LiteralPath $Path
     $lineNumber = 0
-    foreach ($line in [System.IO.File]::ReadAllLines((Resolve-Path -LiteralPath $Path))) {
+    foreach ($line in [System.IO.File]::ReadLines($resolvedPath)) {
         $lineNumber++
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         try {
-            $items += $line | ConvertFrom-Json
+            foreach ($item in @($line | ConvertFrom-Json)) { $item }
         } catch {
             throw "Invalid JSON at ${Path}:$lineNumber — $($_.Exception.Message)"
         }
     }
-    return $items
 }
 
 function Normalize-Skill {
@@ -54,8 +53,9 @@ if ($cases.Count -eq 0) { throw 'Trigger case set is empty.' }
 
 $caseById = @{}
 foreach ($case in $cases) {
+    $propertyNames = $case.PSObject.Properties.Name
     foreach ($field in @('case_id', 'prompt', 'expected_skill', 'category')) {
-        if ($case.PSObject.Properties.Name -notcontains $field) {
+        if ($propertyNames -notcontains $field) {
             throw "Case is missing '$field': $($case | ConvertTo-Json -Compress)"
         }
     }
@@ -77,12 +77,12 @@ if ($ValidateOnly) { exit 0 }
 if ([string]::IsNullOrWhiteSpace($PredictionsPath)) {
     throw 'Provide -PredictionsPath with actual target-model choices, or use -ValidateOnly for dataset validation only.'
 }
-
 $predictions = @(Read-JsonLines -Path $PredictionsPath)
 $predictionById = @{}
 foreach ($prediction in $predictions) {
+    $propertyNames = $prediction.PSObject.Properties.Name
     foreach ($field in @('case_id', 'predicted_skill')) {
-        if ($prediction.PSObject.Properties.Name -notcontains $field) {
+        if ($propertyNames -notcontains $field) {
             throw "Prediction is missing '$field': $($prediction | ConvertTo-Json -Compress)"
         }
     }
