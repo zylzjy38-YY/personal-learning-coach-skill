@@ -1,6 +1,7 @@
 """Validate an explicitly chosen .learning tree and print its snapshot. Read-only."""
 import argparse
 from contextlib import contextmanager
+from functools import lru_cache, partial
 import hashlib
 import json
 import os
@@ -75,21 +76,24 @@ def json_load(text):
 
 @contextmanager
 def locked(root):
-    # OS locks release on process exit; persistent lockfile in temp avoids dirtying Git.
+    # Cooperating writers keep a persistent lock in temp. Readers never create it.
     key = digest(str(root.resolve()).casefold().encode())
     path = Path(tempfile.gettempdir()) / ("learning-" + key + ".lock")
-    with path.open("a+b") as handle:
-        if path.stat().st_size == 0:
-            handle.write(b"0")
-            handle.flush()
-        handle.seek(0)
+    try:
+        handle = path.open("rb")
+    except FileNotFoundError:
+        yield
+        # A first checkpoint may have created the lock while we were reading.
+        require(not path.exists(), "checkpoint started during snapshot, retry")
+        return
+    with handle:
         try:
             if os.name == "nt":
                 import msvcrt
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBRLCK, 1)
             else:
                 import fcntl
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except OSError as exc:
             raise Invalid("another checkpoint is running") from exc
         try:
@@ -154,21 +158,40 @@ def courses(tree):
     return result
 
 
-def check_ref(tree, base, pointer, strong=False):
+class EvidenceIndex:
+    """Keep offsets for one course and only the last decoded shard."""
+
+    def __init__(self, tree):
+        self.read = lru_cache(maxsize=1)(partial(text, tree))
+        self.spans = {}
+
+    def scan(self, name):
+        raw = self.read(name)
+        entries = list(EV.finditer(raw))
+        spans = self.spans[name] = {}
+        for i, entry in enumerate(entries):
+            end = entries[i + 1].start() if i + 1 < len(entries) else len(raw)
+            spans.setdefault(entry[1], (entry.end(), end))
+            yield entry[1]
+
+
+def check_ref(tree, base, pointer, strong=False, *, index=None):
     match = REF.fullmatch(pointer)
     require(match is not None, "invalid evidence pointer: " + pointer)
-    raw = text(tree, base + match[1])
-    entries = list(EV.finditer(raw))
-    for i, entry in enumerate(entries):
-        if entry[1] == match[2]:
-            body = raw[entry.end():entries[i + 1].start() if i + 1 < len(entries) else len(raw)]
-            if strong:
-                require(field(body, "Status") in ("active", "resolved"), "non-valid passing evidence")
-            return
-    raise Invalid("missing evidence anchor: " + pointer)
+    name = base + match[1]
+    require(name in tree, "missing state file: " + name)
+    if index is None:
+        index = EvidenceIndex(tree)
+        list(index.scan(name))
+    span = index.spans[name].get(match[2])
+    require(span is not None, "missing evidence anchor: " + pointer)
+    if strong:
+        start, end = span
+        body = index.read(name)[start:end]
+        require(field(body, "Status") in ("active", "resolved"), "non-valid passing evidence")
 
 
-def validate_plan(tree, base, cid):
+def validate_plan(tree, base, cid, *, index=None):
     plan = json_load(text(tree, base + "chapters.json"))
     require(isinstance(plan, dict), "invalid chapter plan")
     require(plan.get("schema_version") == 2 and plan.get("course_id") == cid,
@@ -196,7 +219,7 @@ def validate_plan(tree, base, cid):
             require(status in ("unknown", "not_started", "active", "passed") and isinstance(refs, list),
                     "invalid stage state")
             for pointer in refs:
-                check_ref(tree, base, pointer, strong=status == "passed")
+                check_ref(tree, base, pointer, strong=status == "passed", index=index)
             if status == "passed":
                 require(refs, "passing stage requires evidence")
             if n > 1 and status in ("active", "passed"):
@@ -231,15 +254,15 @@ def validate(tree):
             require(stage in {"unknown", *map(str, range(1, limit + 1))}, "invalid primary stage")
         text(tree, base + "history.md")
         evidence_ids, numbers = set(), []
-        for name, data in tree.items():
+        index = EvidenceIndex(tree)
+        for name in tree:
             if not name.startswith(base + "evidence/") or not name.endswith(".md"):
                 continue
             shard = re.fullmatch(r"(\d+)-(\d+)\.md", name.rsplit("/", 1)[-1])
             require(shard, "invalid shard filename")
             lo, hi = map(int, shard.groups())
             require(lo % 100 == 1 and hi == lo + 99, "invalid shard range")
-            for match in EV.finditer(data.decode("utf-8-sig")):
-                eid = match[1]
+            for eid in index.scan(name):
                 require(re.fullmatch("EV-" + re.escape(cid) + r"-\d+", eid), "evidence namespace mismatch")
                 require(eid not in evidence_ids, "duplicate evidence: " + eid)
                 evidence_ids.add(eid)
@@ -256,10 +279,10 @@ def validate(tree):
                             for n in re.findall(r"AS-" + re.escape(cid) + r"-(\d+)", data.decode("utf-8-sig"))]
         require(int(assessment) > max(used_assessments, default=0), "assessment counter already used")
         for match in REF.finditer(current):
-            check_ref(tree, base, match[0])
+            check_ref(tree, base, match[0], index=index)
         if base + "chapters.json" in tree:
             require(field(current, "Learning plan") == "chapters.json", "missing chapter plan pointer")
-            plan = validate_plan(tree, base, cid)
+            plan = validate_plan(tree, base, cid, index=index)
             selected = next(c for c in plan["chapters"] if c["id"] == plan["current_chapter"])
             if stage.isdigit():
                 require(stage in selected["stages"] and selected["stages"][stage]["status"] in ("active", "passed"),
