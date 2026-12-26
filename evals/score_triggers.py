@@ -90,26 +90,37 @@ def load_predictions(source, origin, cases):
     return predictions
 
 
-def score(cases, predictions, minimum):
+def nonnegative_decimal(value):
+    if not value.isascii() or not value.isdecimal():
+        raise argparse.ArgumentTypeError("must be a non-negative decimal integer")
+    return int(value)
+
+
+def score(cases, predictions, minimum, show_mismatches=None):
     counts = Counter()
     mismatches = []
+    mismatch_count = 0
     for key, case in cases.items():
         predicted = predictions[key]
         counts[case.expected, predicted] += 1
         if predicted != case.expected:
-            mismatches.append((case.case_id, case.category, case.expected, predicted))
+            mismatch_count += 1
+            if show_mismatches is None or mismatch_count <= show_mismatches:
+                mismatches.append((case.case_id, case.category, case.expected, predicted))
 
-    correct = len(cases) - len(mismatches)
+    correct = len(cases) - mismatch_count
     accuracy = correct / len(cases)
     print(f"Accuracy: {correct}/{len(cases)} ({accuracy:.2%})")
     print("Confusion counts:")
     for (expected, predicted), count in sorted(counts.items()):
         print(f"  {expected} -> {predicted}: {count}")
-    if mismatches:
+    if mismatch_count:
         print("Mismatches:")
         print("case_id\tcategory\texpected\tpredicted")
         for mismatch in mismatches:
             print(*mismatch, sep="\t")
+        if mismatch_count > len(mismatches):
+            print(f"... {mismatch_count - len(mismatches)} of {mismatch_count} mismatch rows omitted.")
     if accuracy < minimum:
         print(f"Accuracy {accuracy:.2%} is below required {minimum:.2%}.", file=sys.stderr)
         return 1
@@ -120,6 +131,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases-path", type=Path, default=DEFAULT_CASES)
     parser.add_argument("--minimum-accuracy", type=float, help="Score threshold (default: 1.0)")
+    parser.add_argument("--show-mismatches", type=nonnegative_decimal, metavar="N",
+                        help="Show at most N mismatch rows per prediction file (default: show all)")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--validate-only", action="store_true")
     mode.add_argument("--predictions-path", type=Path, nargs="+", action="extend", metavar="FILE",
@@ -127,6 +140,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.validate_only and args.minimum_accuracy is not None:
         parser.error("--minimum-accuracy requires --predictions-path")
+    if args.validate_only and args.show_mismatches is not None:
+        parser.error("--show-mismatches requires --predictions-path")
     minimum = 1.0 if args.minimum_accuracy is None else args.minimum_accuracy
     if not 0 <= minimum <= 1:
         parser.error("--minimum-accuracy must be between 0 and 1")
@@ -144,7 +159,7 @@ def main(argv=None):
                 print(f"\nPredictions: {path}")
             with path.open(encoding="utf-8-sig") as source:
                 predictions = load_predictions(source, path, cases)
-            status = max(status, score(cases, predictions, minimum))
+            status = max(status, score(cases, predictions, minimum, args.show_mismatches))
         return status
     except (ValueError, OSError) as exc:
         parser.error(str(exc))

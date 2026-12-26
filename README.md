@@ -117,6 +117,14 @@ python evals/score_triggers.py --predictions-path baseline.jsonl candidate.jsonl
 
 各文件分别执行阈值检查。任何一份未达标都返回 1，仍会评完其他文件。遇到格式、编号或读文件错误时立即停止并返回 2。单文件输出不变。
 
+误判较多时，可用 `--show-mismatches N` 按用例顺序只列出前 N 条明细。N 为非负整数，设为 0 可隐藏全部明细。每份预测单独计算，超出时显示省略行数和误判总数。
+
+```powershell
+python evals/score_triggers.py --predictions-path predictions.jsonl --show-mismatches 20
+```
+
+默认仍列出全部误判。准确率、混淆计数、门槛判断和退出码始终使用完整结果。此选项不能与 `--validate-only` 同用。
+
 输入为 UTF-8 JSONL，可带 BOM。用例需要 `case_id`、`prompt`、`category`、`expected_skill`，预测需要 `case_id` 和 `predicted_skill`。编号使用非空可打印 ASCII 字符串，匹配时忽略大小写。类别按原文计数。空白、`null`、`none` 和 `<none>` 都表示不触发。每个编号必须恰好有一条预测。
 
 默认准确率门槛为 100%。退出码 0 表示当前模式通过，1 表示未达到门槛，2 表示参数或数据错误。`--validate-only` 只检查用例。可用 `python evals/test_score_triggers.py` 运行离线测试，安装了 PowerShell 7 时还会对照两个入口的结果。
