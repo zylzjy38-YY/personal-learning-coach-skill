@@ -18,6 +18,14 @@ requests = list(map(json.loads, sys.stdin.buffer))
 # Each process leaves one marker, which also lets the test check shard balance.
 Path(requests[0]["case_id"] + ".batch").write_text(str(len(requests)))
 assert all(set(q) == {"case_id", "prompt"} and len(q["case_id"]) == 32 for q in requests)
+if mode == "fail-fast":
+    if requests[0]["prompt"] == "line 0":
+        deadline = time.monotonic() + 12
+        while len(list(Path(".").glob("*.batch"))) < 2:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        sys.exit(29)
+    time.sleep(12)
 if mode == "timeout":
     time.sleep(5)
 if mode == "exit":
@@ -65,12 +73,21 @@ class CollectionTests(unittest.TestCase):
             prompt="中文\n样本" if i % 2 else f"line {i}", notes="private"
         ), ensure_ascii=False) for i in range(7)), encoding="utf-8-sig")
 
-    def invoke(self, mode="normal", jobs=3, timeout=20):
-        return subprocess.run([
-            sys.executable, str(HERE / "collect_predictions.py"), "--output", str(self.output),
+    def invoke(self, mode="normal", jobs=3, timeout=20, fail_fast=False, runner_timeout=35):
+        command = [
+            sys.executable, "-B", str(HERE / "collect_predictions.py"), "--output", str(self.output),
             "--cases-path", str(self.cases), "--jobs", str(jobs), "--timeout", str(timeout),
-            "--", sys.executable, str(self.adapter), mode
-        ], cwd=self.root, capture_output=True, timeout=35)
+        ]
+        if fail_fast:
+            command.append("--fail-fast")
+        command.extend(["--", sys.executable, str(self.adapter), mode])
+        # A stalled adapter may inherit stderr. Don't wait for its pipe after a timeout.
+        with tempfile.TemporaryFile() as errors:
+            result = subprocess.run(command, cwd=self.root, stdout=subprocess.PIPE,
+                                    stderr=errors, timeout=runner_timeout)
+            errors.seek(0)
+            result.stderr = errors.read()
+            return result
 
     def test_anonymous_balanced_batches_and_order(self):
         result = self.invoke("barrier")
@@ -86,7 +103,7 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(self.invoke(jobs=1).returncode, 0)
         serial = self.output.read_bytes()
         self.output = self.root / "parallel.jsonl"
-        self.assertEqual(self.invoke(jobs=8).returncode, 0)
+        self.assertEqual(self.invoke(jobs=8, fail_fast=True).returncode, 0)
         self.assertEqual(serial, self.output.read_bytes())
 
     def test_never_publish_partial_predictions(self):
@@ -108,6 +125,13 @@ class CollectionTests(unittest.TestCase):
         result = self.invoke("stall", jobs=1, timeout=0.2)
         self.assertIn(b"Batch 1: adapter timed out", result.stderr)
         self.assertFalse(self.output.exists())
+
+    def test_fail_fast_cancels_started_peer_and_reports_first_error(self):
+        result = self.invoke("fail-fast", jobs=2, timeout=20, fail_fast=True, runner_timeout=8)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"Batch 1: adapter failed with exit code 29", result.stderr)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(len(list(self.root.glob("*.batch"))), 2)
 
     def test_preflight_rejects_invalid_jobs_cases_and_existing_output(self):
         for jobs in (0, 9):
