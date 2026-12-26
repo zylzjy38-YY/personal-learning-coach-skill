@@ -39,7 +39,7 @@ def linked(attrs):
     )
 
 
-def bucket_files(base):
+def bucket_files(base, may_enter=None):
     pending = [base]
     while pending:
         try:
@@ -53,21 +53,25 @@ def bucket_files(base):
             if linked(attrs):
                 continue
             if stat.S_ISDIR(attrs.st_mode):
-                pending.append(Path(entry.path))
+                child = Path(entry.path)
+                if may_enter is None or may_enter(child.relative_to(base.parent).as_posix()):
+                    pending.append(child)
             elif stat.S_ISREG(attrs.st_mode):
                 yield Path(entry.path), attrs.st_size
 
 
-def scan_files(root, kind=None):
+def scan_files(root, kind=None, may_enter=None):
     if kind is not None and kind not in BUCKETS:
         raise ValueError("Unknown bucket")
     buckets = (kind,) if kind else BUCKETS
     items = []
     for bucket in buckets:
+        if may_enter is not None and not may_enter(bucket):
+            continue
         base = root / bucket
         if not base.is_dir() or linked(base.lstat()):
             continue
-        for p, size in sorted(bucket_files(base), key=lambda item: item[0]):
+        for p, size in sorted(bucket_files(base, may_enter), key=lambda item: item[0]):
             if p.name.lower() == "readme.md" and bucket != "syllabi":
                 continue
             if p.suffix.lower() not in SUPPORTED_ASSET_EXTS:
@@ -147,14 +151,22 @@ def search_files(root, track, kind):
     if info is None:
         raise ValueError(f"Unknown track: {track}")
 
-    files = scan_files(root, kind=kind)
     syllabus = info.get("syllabus")
     prefixes = tuple(info[key].replace("\\", "/").rstrip("/") + "/"
                      for key in ("past_papers_dir", "problem_banks_dir") if info.get(key))
     if syllabus or prefixes:
+        def may_contain_match(relative_dir):
+            child_prefix = relative_dir + "/"
+            if syllabus and syllabus.startswith(child_prefix):
+                return True
+            return any(prefix.startswith(child_prefix) or child_prefix.startswith(prefix)
+                       for prefix in prefixes)
+
+        files = scan_files(root, kind=kind, may_enter=may_contain_match)
         return [item for item in files
                 if item["path"] == syllabus or item["path"].startswith(prefixes)]
     # With no configured paths, match whole directory names, never substrings.
+    files = scan_files(root, kind=kind)
     name = track.casefold()
     return [item for item in files if name in item["path"].casefold().split("/")[:-1]]
 
