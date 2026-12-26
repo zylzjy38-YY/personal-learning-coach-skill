@@ -14,6 +14,7 @@ import stat
 SUPPORTED_TEXT_EXTS = {".md", ".txt", ".json", ".yaml", ".yml", ".csv"}
 SUPPORTED_ASSET_EXTS = SUPPORTED_TEXT_EXTS | {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".docx"}
 BUCKETS = ("syllabi", "past-papers", "textbooks", "problem-banks")
+PREFIX_LENGTH = 1024
 OTHER_LINE_BREAKS = "\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 
@@ -181,7 +182,7 @@ def sparse_lines(text, folded, token):
 
 def matching_lines(text, tokens, *, prefix=None, folded=None):
     if prefix is None:
-        prefix = text[:1024].casefold()
+        prefix = text[:PREFIX_LENGTH].casefold()
     if not any(tok in prefix for tok in tokens):
         if folded is None:
             folded = text.casefold()
@@ -223,10 +224,12 @@ def search_groups(root, files, counts, groups, limit):
     matches = {tuple(tokens): [] for tokens in groups}
     frequency = Counter(tok for group in matches for tok in group) if len(matches) > 1 else {}
     shared_tokens = tuple(tok for tok, count in frequency.items() if count > 1)
+    # For large queries, building a table for many absent terms can cost more than splitting.
+    small_multiword_batch = len(matches) < len(frequency) <= 16
     trim_at = max(64, 2 * limit) if limit is not None and limit >= 0 else None
     for item in (files if limit != 0 else ()):
         text = document_text(item)
-        prefix = text[:1024].casefold() if len(matches) > 1 else None
+        prefix = text[:PREFIX_LENGTH].casefold() if len(matches) > 1 else None
         folded = stats = None
         path_terms = None
         if not text and len(matches) > 1:
@@ -234,7 +237,11 @@ def search_groups(root, files, counts, groups, limit):
             path_terms = {tok for tok in frequency if tok in path}
             if not path_terms:
                 continue
-        elif len(matches) > 1 and not shared_tokens and all(tok in prefix for tok in frequency):
+        elif len(matches) > 1 and not shared_tokens and (
+            all(tok in prefix for tok in frequency)
+            or (small_multiword_batch and len(text) > PREFIX_LENGTH
+                and all(any(tok in prefix for tok in group) for group in matches))
+        ):
             stats = dense_line_stats(text, frequency)
         elif len(matches) > 1:
             folded = text.casefold()
