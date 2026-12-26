@@ -8,6 +8,7 @@ REQUIRED_SKILLS = {
     "programming-language-learning-coach",
     "computer-science-learning-coach",
 }
+LOCAL_REFERENCE_PATTERN = re.compile(r"\]\((?:\./)?(references/[^)#\s]+)(?:#[^)]*)?\)")
 
 
 def inventory(root):
@@ -37,7 +38,10 @@ def check(root):
             errors.append(f"Content differs: {name}")
         if name.count("/") == 1 and name.endswith("/SKILL.md"):
             skill = name.split("/")[0]
-            links = re.findall(r"\]\((?:\./)?(references/[^)#\s]+)(?:#[^)]*)?\)", content.decode("utf-8-sig"))
+            decoded_text = content.decode("utf-8-sig")
+            # Every match ends in ")", so scanning past the final ")" only revisits
+            # a suffix that cannot contain another complete match.
+            links = LOCAL_REFERENCE_PATTERN.findall(decoded_text, 0, decoded_text.rfind(")") + 1)
             for link in links:
                 references += 1
                 if f"{skill}/{link}" not in public:
