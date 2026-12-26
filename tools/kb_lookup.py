@@ -195,48 +195,6 @@ def matching_lines(text, tokens, *, prefix=None, folded=None):
     return enumerate(text.splitlines(), 1)
 
 
-def document_text(item):
-    if item["ext"] in SUPPORTED_TEXT_EXTS and item["size"] <= 2_000_000:
-        try:
-            return Path(item["abs_path"]).read_text(encoding="utf-8-sig", errors="ignore")
-        except OSError:
-            pass
-    return ""
-
-
-def score_document(item, tokens, text, *, prefix=None, folded=None):
-    score = 0
-    matched_tokens = set()
-    snippets = []
-    path_lower = item["path"].casefold()
-    for tok in tokens:
-        if tok in path_lower:
-            score += 4
-            matched_tokens.add(tok)
-    if text:
-        for idx, line in matching_lines(text, tokens, prefix=prefix, folded=folded):
-            line_lower = line.casefold()
-            has_hit = False
-            for tok in tokens:
-                if tok in line_lower:
-                    has_hit = True
-                    score += 1
-                    matched_tokens.add(tok)
-            if has_hit and len(snippets) < 4:
-                snippets.append({"line": idx, "text": line.strip()[:160]})
-    if not matched_tokens:
-        return None
-    score += len(matched_tokens) * 3
-    return {
-        "score": score,
-        "matched_tokens": sorted(matched_tokens),
-        "bucket": item["bucket"],
-        "path": item["path"],
-        "abs_path": item["abs_path"],
-        "snippets": snippets,
-    }
-
-
 def cmd_search(root, queries, limit=20):
     tokens = tokenize_queries(queries)
     if not tokens:
@@ -283,6 +241,48 @@ def search_groups(root, files, counts, groups, limit):
          "matches": matches[tuple(tokens)][:limit]}
         for tokens in groups
     ]
+
+
+def document_text(item):
+    if item["ext"] in SUPPORTED_TEXT_EXTS and item["size"] <= 2_000_000:
+        try:
+            return Path(item["abs_path"]).read_text(encoding="utf-8-sig", errors="ignore")
+        except OSError:
+            pass
+    return ""
+
+
+def score_document(item, tokens, text, *, prefix=None, folded=None):
+    score = 0
+    matched_tokens = set()
+    snippets = []
+    path_lower = item["path"].casefold()
+    for tok in tokens:
+        if tok in path_lower:
+            score += 4
+            matched_tokens.add(tok)
+    if text:
+        for idx, line in matching_lines(text, tokens, prefix=prefix, folded=folded):
+            line_lower = line.casefold()
+            has_hit = False
+            for tok in tokens:
+                if tok in line_lower:
+                    has_hit = True
+                    score += 1
+                    matched_tokens.add(tok)
+            if has_hit and len(snippets) < 4:
+                snippets.append({"line": idx, "text": line.strip()[:160]})
+    if not matched_tokens:
+        return None
+    score += len(matched_tokens) * 3
+    return {
+        "score": score,
+        "matched_tokens": sorted(matched_tokens),
+        "bucket": item["bucket"],
+        "path": item["path"],
+        "abs_path": item["abs_path"],
+        "snippets": snippets,
+    }
 
 
 def main():
