@@ -9,6 +9,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
+import sys
 import tempfile
 
 
@@ -124,12 +125,18 @@ def decoded_chunks(raw, offset=0):
         yield decoder.decode(view[start:end], final=end == len(raw))
 
 
+def validate_encoding(raw):
+    for _ in decoded_chunks(raw):
+        pass
+
+
 def assessment_numbers(raw, cid):
     prefix = f"AS-{cid}-"
     first = raw.find(prefix.encode("ascii"))
     if first < 0:
         return
     pattern = re.compile(re.escape(prefix) + r"(\d+)")
+    digit_limit = sys.get_int_max_str_digits() if hasattr(sys, "get_int_max_str_digits") else 0
     carry = ""
     for chunk in decoded_chunks(raw, first):
         block = carry + chunk
@@ -137,6 +144,9 @@ def assessment_numbers(raw, cid):
         last = block.rfind(prefix)
         if last >= 0 and (block.endswith(prefix) or block[last + len(prefix):].isdecimal()):
             carry = block[last:]
+            if digit_limit and len(carry) - len(prefix) > digit_limit:
+                # Raise the usual conversion error before buffering more digits.
+                int(carry[len(prefix):])
             block = block[:last]
         else:
             carry = block[-len(prefix):]
@@ -172,8 +182,7 @@ def read_tree(root):
                 require(stat.S_ISREG(plain_mode(attrs)), "unsupported checkpoint entry")
                 raw = path.read_bytes()
                 # Validate all bytes, including files with no references.
-                for _ in decoded_chunks(raw):
-                    pass
+                validate_encoding(raw)
                 result[name] = raw
     require("index.md" in result, "missing index.md")
     return result
@@ -294,7 +303,7 @@ def validate_plan(tree, base, cid, *, index=None):
     return plan
 
 
-def validate(tree):
+def validate(tree, *, encoding_checked=False):
     require(len({p.casefold() for p in tree}) == len(tree), "case-colliding state paths")
     registry = courses(tree)
     files_by_course = {}
@@ -321,6 +330,10 @@ def validate(tree):
             require(stage in {"unknown", *map(str, range(1, limit + 1))}, "invalid primary stage")
         history = base + "history.md"
         require(history in tree, "missing state file: " + history)
+        if not encoding_checked:
+            # Direct callers can supply raw bytes without going through read_tree.
+            for name in files:
+                validate_encoding(tree[name])
         evidence_ids, numbers = set(), []
         index = EvidenceIndex(tree)
         for name in files:
@@ -365,7 +378,7 @@ def validate(tree):
 def snapshot(root):
     with locked(root):
         tree = read_tree(root)
-        registry = validate(tree)
+        registry = validate(tree, encoding_checked=True)
         return dict(repository=str(root.parent), revision=revision(tree),
                     courses={cid: {k: v for k, v in c.items() if k != "block"} for cid, c in registry.items()})
 

@@ -32,6 +32,15 @@ class HistoryMemoryTests(unittest.TestCase):
             with self.assertRaises(UnicodeDecodeError):
                 store.read_tree(root)
 
+    def test_direct_validation_still_checks_bytes_without_assessments(self):
+        for name in ("history.md", "notes.md"):
+            for raw in (b"\xff", b"x" * store.LARGE_TEXT_SIZE + b"\xf0\x90"):
+                with self.subTest(name=name, length=len(raw)):
+                    tree = make_tree()
+                    tree[BASE + name] = raw
+                    with self.assertRaises(UnicodeDecodeError):
+                        store.validate(tree)
+
     def test_missing_history_and_fullwidth_assessment_digits(self):
         tree = make_tree()
         del tree[BASE + "history.md"]
