@@ -41,6 +41,35 @@ class ScoreTests(unittest.TestCase):
         self.assertIn("Accuracy: 1/1", result.stdout)
         self.assertIn("<none> -> <none>: 1", result.stdout)
 
+    def test_multi_file_checks_every_threshold_independently(self):
+        wrong = self.predictions.with_name("wrong answer.jsonl")
+        self.write(wrong, dict(case_id="A", predicted_skill="mathematics-learning-coach"))
+        for files in ((wrong, self.predictions), (self.predictions, wrong)):
+            result = run(*PYTHON, "--cases-path", self.cases, "--predictions-path", *files,
+                         "--minimum-accuracy", "0.5")
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout.count("Validated 1 trigger cases."), 1)
+            self.assertEqual(result.stdout.count("Accuracy: 1/1"), 1)
+            self.assertEqual(result.stdout.count("Accuracy: 0/1"), 1)
+            headings = [s for s in result.stdout.splitlines() if s.startswith("Predictions: ")]
+            self.assertEqual(headings, [f"Predictions: {path}" for path in files])
+
+    def test_multi_file_data_error_after_threshold_failure(self):
+        bad = self.predictions.with_name("broken.jsonl")
+        self.write(self.predictions, dict(case_id="A", predicted_skill="mathematics-learning-coach"))
+        self.write(bad, dict(case_id="A", predicted_skill="unknown"))
+        result = self.score(bad)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("broken.jsonl:2", result.stderr)
+        self.assertIn("Accuracy: 0/1", result.stdout)
+
+    def test_repeated_flag_keeps_earlier_files(self):
+        other = self.predictions.with_name("second.jsonl")
+        self.write(other, dict(case_id="A", predicted_skill=None))
+        result = self.score("--predictions-path", other)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("Accuracy: 1/1"), 2)
+
     def test_threshold_uses_unrounded_accuracy(self):
         self.write(self.cases, self.case, dict(self.case, case_id="B", expected_skill="mathematics-learning-coach"))
         self.write(self.predictions, dict(case_id="b", predicted_skill=""), dict(case_id="A", predicted_skill=None))

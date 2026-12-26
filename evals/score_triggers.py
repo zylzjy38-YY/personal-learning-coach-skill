@@ -122,7 +122,8 @@ def main():
     parser.add_argument("--minimum-accuracy", type=float, help="Score threshold (default: 1.0)")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--validate-only", action="store_true")
-    mode.add_argument("--predictions-path", type=Path)
+    mode.add_argument("--predictions-path", type=Path, nargs="+", action="extend", metavar="FILE",
+                      help="One or more prediction files, scored independently")
     args = parser.parse_args()
     if args.validate_only and args.minimum_accuracy is not None:
         parser.error("--minimum-accuracy requires --predictions-path")
@@ -137,9 +138,14 @@ def main():
             print(f"  {category}: {count}")
         if args.validate_only:
             return 0
-        with args.predictions_path.open(encoding="utf-8-sig") as source:
-            predictions = load_predictions(source, args.predictions_path, cases)
-        return score(cases, predictions, minimum)
+        status = 0
+        for path in args.predictions_path:
+            if len(args.predictions_path) > 1:
+                print(f"\nPredictions: {path}")
+            with path.open(encoding="utf-8-sig") as source:
+                predictions = load_predictions(source, path, cases)
+            status = max(status, score(cases, predictions, minimum))
+        return status
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
 

@@ -101,6 +101,16 @@ python evals/score_triggers.py --validate-only
 python evals/score_triggers.py --predictions-path predictions.jsonl --minimum-accuracy 0.95
 ```
 
+#### 一次比较多份预测
+
+同一组用例有多份预测时，把文件依次列在同一个 `--predictions-path` 后。只启动一次进程并校验一次用例，按输入顺序逐份检查、评分和列出误判。
+
+```powershell
+python evals/score_triggers.py --predictions-path baseline.jsonl candidate.jsonl --minimum-accuracy 0.95
+```
+
+各文件分别执行阈值检查。任何一份未达标都返回 1，仍会评完其他文件。遇到格式、编号或读文件错误时立即停止并返回 2。单文件输出不变。
+
 输入为 UTF-8 JSONL，可带 BOM。用例需要 `case_id`、`prompt`、`category`、`expected_skill`，预测需要 `case_id` 和 `predicted_skill`。编号使用非空可打印 ASCII 字符串，匹配时忽略大小写。类别按原文计数。空白、`null`、`none` 和 `<none>` 都表示不触发。每个编号必须恰好有一条预测。
 
 默认准确率门槛为 100%。退出码 0 表示当前模式通过，1 表示未达到门槛，2 表示参数或数据错误。`--validate-only` 只检查用例。可用 `python evals/test_score_triggers.py` 运行离线测试，安装了 PowerShell 7 时还会对照两个入口的结果。
