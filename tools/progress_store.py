@@ -130,16 +130,30 @@ def validate_encoding(raw):
         pass
 
 
+def assessment_chunks(raw, prefix, start):
+    # Skip gaps in already validated text. Neither a prefix nor its digits cross LF.
+    while len(raw) - start > TEXT_CHUNK_SIZE:
+        line_end = raw.find(b"\n", start + TEXT_CHUNK_SIZE, start + LARGE_TEXT_SIZE)
+        if line_end < 0:
+            break  # Keep bounded incremental decoding for long unbroken lines.
+        yield raw[start:line_end + 1].decode("utf-8")
+        start = raw.find(prefix, line_end + 1)
+        if start < 0:
+            return
+    yield from decoded_chunks(raw, start)
+
+
 def assessment_numbers(raw, cid):
     prefix = f"AS-{cid}-"
-    first = raw.find(prefix.encode("ascii"))
+    prefix_bytes = prefix.encode("ascii")
+    first = raw.find(prefix_bytes)
     if first < 0:
         return
     pattern = re.compile(re.escape(prefix) + r"(\d+)")
     can_overlap = "AS-" in prefix[1:]
     digit_limit = sys.get_int_max_str_digits() if hasattr(sys, "get_int_max_str_digits") else 0
     carry = ""
-    for chunk in decoded_chunks(raw, first):
+    for chunk in assessment_chunks(raw, prefix_bytes, first):
         block = carry + chunk
         # Complete lines cannot share a match with the next chunk.
         boundary = block.rfind("\n") + 1

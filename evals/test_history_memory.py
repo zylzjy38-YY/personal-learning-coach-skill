@@ -121,6 +121,21 @@ class HistoryMemoryTests(unittest.TestCase):
                 raw += f"AS-{cid}-３".encode()
                 self.assertEqual(list(store.assessment_numbers(raw, cid)), [0, first, 3])
 
+    def test_sparse_multiline_assessments_survive_chunk_split_and_bad_gap(self):
+        prefix = f"AS-{CID}-"
+        gap = "记录\n".encode() * (store.TEXT_CHUNK_SIZE // 2)
+        raw = f"{prefix}０１\n".encode() + gap + f"中段 {prefix}１２\n".encode()
+        raw += gap + f"末尾 {prefix}２３".encode()
+        self.assertEqual(list(store.assessment_numbers(raw, CID)), [1, 12, 23])
+        tree = make_tree()
+        tree[BASE + "current.md"] = tree[BASE + "current.md"].replace(b"0001", b"0024")
+        tree[BASE + "history.md"] = raw
+        store.validate(tree)
+        cut = len(gap) // 2
+        tree[BASE + "history.md"] = raw[:cut] + b"\xff" + raw[cut:]
+        with self.assertRaises(UnicodeDecodeError):
+            store.validate(tree)
+
 
 if __name__ == "__main__":
     unittest.main()
