@@ -144,6 +144,10 @@ pwsh ./evals/run-trigger-evals.ps1 -PredictionsPath ./predictions.jsonl -Minimum
 
 `-ValidateOnly` 只能证明数据集格式正确，不能证明模型路由正确。OpenAI 提供通用 [Evals API](https://developers.openai.com/api/reference/java/resources/evals/methods/create) 来运行模型评测，但当前官方 Skills API 文档没有给出直接返回 Codex 本地 Skill 触发选择的专用评测端点；因此必须从实际目标环境采集选择结果，不能用期望标签替代预测。
 
+### 回放真实操作中常见的判断错误
+
+[可编辑的合成回放](evals/replay/README.md)同时检查下一步动作、题数、正式评卷和独立掌握证据。运行 `python evals/replay_actions.py` 只做离线校验。只有显式传入 `--codex` 才调用已登录 ChatGPT 的 Codex CLI，消耗订阅额度。
+
 ## 进度与数据
 
 插件只包含教学与进度协议，不包含个人学习记录，也不包含任何私有进度仓库。实际进度由使用者在自己的学习项目中保存，不应提交到本仓库。
