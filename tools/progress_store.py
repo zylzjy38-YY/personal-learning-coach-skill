@@ -60,6 +60,22 @@ def root_path(root, name):
     return target
 
 
+def is_entry_link(path):
+    attrs = path.lstat()
+    if stat.S_ISLNK(attrs.st_mode):
+        return True
+    mount_tag = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
+    return mount_tag is not None and getattr(attrs, "st_reparse_tag", None) == mount_tag
+
+
+def select_root(project, follow_root_link=False):
+    if follow_root_link:
+        entry = project / ".learning"
+        if is_entry_link(entry):
+            return entry.resolve()
+    return root_path(project, ".learning")
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -307,13 +323,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("snapshot", "validate"))
     parser.add_argument("--root", required=True, type=Path, help="Project containing .learning")
+    parser.add_argument("--follow-root-link", action="store_true",
+                        help="Trust a symlink or Junction at PROJECT/.learning")
     args = parser.parse_args()
     try:
         project = args.root.expanduser().resolve()
-        root = root_path(project, ".learning")
+        root = select_root(project, args.follow_root_link)
         require(root.is_dir(), "missing .learning")
-        result = snapshot(root)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        if args.command == "validate":
+            with locked(root):
+                tree = read_tree(root)
+                validate(tree)
+            print(json.dumps({"valid": True}))
+        else:
+            result = snapshot(root)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         parser.exit(1, f"Progress check failed: {exc}\n")
 
