@@ -30,8 +30,12 @@ def require(condition, message):
         raise Invalid(message)
 
 
+def field_values(text, name):
+    return re.findall(r"^[ \t]*- " + re.escape(name) + r":[ \t]*([^\r\n]*)", text, re.M)
+
+
 def field(text, name, default=None):
-    values = re.findall(r"^[ \t]*- " + re.escape(name) + r":[ \t]*([^\r\n]*)", text, re.M)
+    values = field_values(text, name)
     require(len(values) <= 1, "duplicate field: " + name)
     return values[0].strip() if values else default
 
@@ -164,15 +168,35 @@ class EvidenceIndex:
     def __init__(self, tree):
         self.read = lru_cache(maxsize=1)(partial(text, tree))
         self.spans = {}
+        self.statuses = {}
 
     def scan(self, name):
         raw = self.read(name)
         entries = list(EV.finditer(raw))
+        self.statuses.pop(name, None)
         spans = self.spans[name] = {}
         for i, entry in enumerate(entries):
             end = entries[i + 1].start() if i + 1 < len(entries) else len(raw)
             spans.setdefault(entry[1], (entry.end(), end))
             yield entry[1]
+
+    def passing(self, name, anchor):
+        # Weak references need only the anchor. On the first strong reference,
+        # read this shard once even when later checks jump between shards.
+        if name not in self.statuses:
+            raw = self.read(name)
+            statuses = {}
+            for key, (start, end) in self.spans[name].items():
+                values = field_values(raw[start:end], "Status")
+                if len(values) > 1:
+                    # A duplicate matters only when this specific entry is used.
+                    statuses[key] = None
+                else:
+                    statuses[key] = bool(values) and values[0].strip() in ("active", "resolved")
+            self.statuses[name] = statuses
+        status = self.statuses[name][anchor]
+        require(status is not None, "duplicate field: Status")
+        return status
 
 
 def check_ref(tree, base, pointer, strong=False, *, index=None):
@@ -183,12 +207,9 @@ def check_ref(tree, base, pointer, strong=False, *, index=None):
     if index is None:
         index = EvidenceIndex(tree)
         list(index.scan(name))
-    span = index.spans[name].get(match[2])
-    require(span is not None, "missing evidence anchor: " + pointer)
+    require(match[2] in index.spans[name], "missing evidence anchor: " + pointer)
     if strong:
-        start, end = span
-        body = index.read(name)[start:end]
-        require(field(body, "Status") in ("active", "resolved"), "non-valid passing evidence")
+        require(index.passing(name, match[2]), "non-valid passing evidence")
 
 
 def validate_plan(tree, base, cid, *, index=None):
