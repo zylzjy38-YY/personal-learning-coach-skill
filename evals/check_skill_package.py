@@ -3,7 +3,7 @@ import re
 import sys
 from pathlib import Path
 
-CHUNK_SIZE = 256 * 1024
+CHUNK_SIZE = 64 * 1024
 REQUIRED_SKILLS = {
     "mathematics-learning-coach",
     "programming-language-learning-coach",
