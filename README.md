@@ -96,6 +96,14 @@ Skill 也可以在请求与其 `description` 匹配时被隐式调用。显式�
 
 ## 触发评测
 
+### 运行离线回归测试
+
+在仓库根目录运行 `python -B -m unittest discover -s evals`。如果已安装 PowerShell 7 且内存充足，可选择 `python -B evals/run_parallel_tests.py`。它会把两项 PowerShell 对照放到独立进程，与其余测试同时运行。任一组失败，整个命令都会失败。并行会提高峰值内存，资源紧张时使用前一条串行命令。
+
+缺少 `pwsh` 时，两种方式都会串行运行并明确跳过 PowerShell 对照。离线回归只检查工具行为，真实路由准确率需要另行采集预测。
+
+### 评测数据
+
 [`evals/trigger-cases.jsonl`](evals/trigger-cases.jsonl) 保存数学、编程语言、计算机专业课和不应触发四类期望结果，并使用成对案例检查 C 指针与链表、语言机制与算法主体、学习型批改与生产修复等边界。
 
 ### 用 Python 快速验证和评分
