@@ -194,12 +194,14 @@ def cmd_search(root, queries, limit=20):
                 text = ""
             for idx, line in enumerate(matching_lines(text, tokens), 1):
                 line_lower = line.casefold()
-                line_hits = [tok for tok in tokens if tok in line_lower]
-                if line_hits:
-                    score += len(line_hits)
-                    matched_tokens.update(line_hits)
-                    if len(snippets) < 4:
-                        snippets.append({"line": idx, "text": line.strip()[:160]})
+                has_hit = False
+                for tok in tokens:
+                    if tok in line_lower:
+                        has_hit = True
+                        score += 1
+                        matched_tokens.add(tok)
+                if has_hit and len(snippets) < 4:
+                    snippets.append({"line": idx, "text": line.strip()[:160]})
         if matched_tokens:
             score += len(matched_tokens) * 3
             matches.append({
