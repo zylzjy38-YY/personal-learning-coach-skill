@@ -33,7 +33,8 @@ class OutputClaimTests(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_claim_covers_adapter_and_publication_and_releases_after_failure(self):
-        def check_claim(*args):
+        def check_claim(*args, fail_fast=False):
+            self.assertFalse(fail_fast)
             with self.assertRaises(OSError), collector.claim_output(self.output):
                 self.fail("claim released early")
 
