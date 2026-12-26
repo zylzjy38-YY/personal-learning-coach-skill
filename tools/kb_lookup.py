@@ -51,6 +51,8 @@ def bucket_files(base):
 
 
 def scan_files(root, kind=None):
+    if kind is not None and kind not in BUCKETS:
+        raise ValueError("Unknown bucket")
     buckets = (kind,) if kind else BUCKETS
     items = []
     for bucket in buckets:
@@ -159,6 +161,16 @@ def tokenize_queries(raw_queries):
     return tokens
 
 
+def matching_lines(text, tokens):
+    # Dense hits need the line scan anyway. Avoid folding the whole document twice.
+    prefix = text[:1024].casefold()
+    if not any(tok in prefix for tok in tokens):
+        folded = text.casefold()
+        if not any(tok in folded for tok in tokens):
+            return ()
+    return text.splitlines()
+
+
 def cmd_search(root, queries, limit=20):
     tokens = tokenize_queries(queries)
     if not tokens:
@@ -177,10 +189,10 @@ def cmd_search(root, queries, limit=20):
                 matched_tokens.add(tok)
         if item["ext"] in SUPPORTED_TEXT_EXTS and item["size"] <= 2_000_000:
             try:
-                lines = Path(item["abs_path"]).read_text(encoding="utf-8-sig", errors="ignore").splitlines()
+                text = Path(item["abs_path"]).read_text(encoding="utf-8-sig", errors="ignore")
             except OSError:
-                lines = []
-            for idx, line in enumerate(lines, 1):
+                text = ""
+            for idx, line in enumerate(matching_lines(text, tokens), 1):
                 line_lower = line.casefold()
                 line_hits = [tok for tok in tokens if tok in line_lower]
                 if line_hits:
@@ -215,7 +227,7 @@ def main():
     parser.add_argument("--track", help="Track ID (e.g., science)")
     parser.add_argument("--kind", choices=BUCKETS, help="Filter by bucket")
     parser.add_argument("--limit", type=int, default=20, help="Max search results")
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
 
     try:
         root = args.root.expanduser().resolve()
