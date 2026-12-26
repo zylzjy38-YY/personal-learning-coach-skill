@@ -231,6 +231,8 @@ def search_groups(root, files, counts, groups, limit):
         stats = None
         if shared_tokens:
             stats = dense_shared_stats(text, frequency, prefix, folded, shared_tokens)
+        elif len(matches) > 1 and all(tok in prefix for tok in frequency):
+            stats = dense_line_stats(text, frequency)
         for tokens, hits in matches.items():
             if stats is None:
                 match = score_document(item, tokens, text, prefix=prefix, folded=folded)
@@ -272,16 +274,23 @@ def dense_shared_stats(text, tokens, prefix, folded, shared_tokens):
         return None
     # Avoid testing absent terms against every line in a large mixed batch.
     present = [tok for tok in tokens if tok in folded]
-    scores = dict.fromkeys(present, 0)
-    snippets = {tok: [] for tok in present}
+    return dense_line_stats(text, present)
+
+
+def dense_line_stats(text, tokens):
+    scores = dict.fromkeys(tokens, 0)
+    snippets = {tok: [] for tok in tokens}
     for idx, line in enumerate(text.splitlines(), 1):
         line_lower = line.casefold()
-        for tok in present:
+        snippet = None
+        for tok in tokens:
             if tok in line_lower:
                 scores[tok] += 1
                 if len(snippets[tok]) < 4:
-                    snippets[tok].append((idx, line.strip()[:160]))
-    return {tok: (scores[tok], snippets[tok]) for tok in present}
+                    if snippet is None:
+                        snippet = (idx, line.strip()[:160])
+                    snippets[tok].append(snippet)
+    return {tok: (scores[tok], snippets[tok]) for tok in tokens}
 
 
 def score_shared_document(item, tokens, stats):
