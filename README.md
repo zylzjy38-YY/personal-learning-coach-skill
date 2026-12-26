@@ -105,6 +105,22 @@ python evals/score_triggers.py --predictions-path predictions.jsonl --minimum-ac
 
 默认准确率门槛为 100%。退出码 0 表示当前模式通过，1 表示未达到门槛，2 表示参数或数据错误。`--validate-only` 只检查用例。可用 `python evals/test_score_triggers.py` 运行离线测试，安装了 PowerShell 7 时还会对照两个入口的结果。
 
+### 可选的分批预测采集
+
+如果已有可信的目标模型适配器，可以把同一组用例分批交给它。下面的 `my_adapter.py` 是占位文件名，需要换成你自己的适配器。先用默认的单进程核对模型和配额，再按需提高并发。
+
+```powershell
+python evals/collect_predictions.py --output predictions.jsonl --jobs 6 --timeout 300 -- python my_adapter.py
+python evals/score_triggers.py --predictions-path predictions.jsonl --minimum-accuracy 0.95
+```
+
+- 每个进程接收一批 UTF-8 JSONL。从标准输入逐行读取 `{"case_id":"随机编号","prompt":"用例内容"}`，每条用例用独立的模型上下文。将对应的 `{"case_id":"同一随机编号","predicted_skill":null}` 写到标准输出，用实际选择的技能名或 `null` 填写。诊断只写标准错误。
+- 采集器只发送随机编号和提示词，按原顺序还原用例编号。适配器在本机以当前用户权限运行，必须可信，不应读取期望答案。不要把凭据写进命令行或输出文件。
+- `--jobs` 范围 1 到 8，默认 1。每批启动一个进程。并发可能增加峰值内存、限流和重复请求费用。默认每批超时 300 秒，只终止直接启动的进程。适配器需自行处理下游请求超时、子进程和配额。
+- 输出必须是已有目录中的新文件，所在文件系统要支持硬链接。所有批次均通过完整性检查后才发布结果，已有文件不会被覆盖。任一批次失败时其他批次仍可能运行到结束。
+
+用 `python evals/test_collect_predictions.py` 离线测试，不需要模型凭据。
+
 ### 用 PowerShell 验证和评分
 
 原入口继续支持 PowerShell 用户和需要读取带 BOM 的 UTF-16 数据的场景。先检查数据集结构。
