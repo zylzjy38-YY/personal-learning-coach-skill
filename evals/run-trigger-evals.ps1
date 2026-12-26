@@ -30,7 +30,7 @@ function Read-JsonLines {
         $lineNumber++
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         try {
-            foreach ($item in @($line | ConvertFrom-Json)) { $item }
+            foreach ($item in @(ConvertFrom-Json -InputObject $line)) { $item }
         } catch {
             throw "Invalid JSON at ${Path}:$lineNumber — $($_.Exception.Message)"
         }
