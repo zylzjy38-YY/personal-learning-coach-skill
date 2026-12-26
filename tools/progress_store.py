@@ -130,6 +130,17 @@ def text(tree, name):
     return tree[name].decode("utf-8-sig")
 
 
+def has_conflict_markers(raw):
+    if (raw.startswith((b"<<<<<<< ", b">>>>>>> ", b"=======\n", b"=======\r\n"))
+            or raw in (b"=======", b"=======\r")
+            or b"\n<<<<<<< " in raw or b"\n>>>>>>> " in raw):
+        return True
+    if b"\n=======" not in raw:
+        return False
+    return (b"\n=======\n" in raw or b"\n=======\r\n" in raw
+            or raw.endswith((b"\n=======", b"\n=======\r")))
+
+
 def courses(tree):
     index = text(tree, "index.md")
     result, occupied = {}, set()
@@ -233,17 +244,6 @@ def validate_plan(tree, base, cid, *, index=None):
         require(all(c["stages"][s]["status"] == "passed" for c in chapters for s in ("1", "2")),
                 "book foundation incomplete")
     return plan
-
-
-def has_conflict_markers(raw):
-    if (raw.startswith((b"<<<<<<< ", b">>>>>>> ", b"=======\n", b"=======\r\n"))
-            or raw in (b"=======", b"=======\r")
-            or b"\n<<<<<<< " in raw or b"\n>>>>>>> " in raw):
-        return True
-    if b"\n=======" not in raw:
-        return False
-    return (b"\n=======\n" in raw or b"\n=======\r\n" in raw
-            or raw.endswith((b"\n=======", b"\n=======\r")))
 
 
 def validate(tree):
