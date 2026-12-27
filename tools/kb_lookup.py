@@ -140,6 +140,25 @@ def cmd_list(root, track=None, kind=None):
     return {"knowledge_base": str(root), "track": track, "kind": kind, "files": files}
 
 
+def search_files(root, track, kind):
+    if not track:
+        return scan_files(root, kind=kind)
+    info = load_catalog(root).get("tracks", {}).get(track)
+    if info is None:
+        raise ValueError(f"Unknown track: {track}")
+
+    files = scan_files(root, kind=kind)
+    syllabus = info.get("syllabus")
+    prefixes = tuple(info[key].replace("\\", "/").rstrip("/") + "/"
+                     for key in ("past_papers_dir", "problem_banks_dir") if info.get(key))
+    if syllabus or prefixes:
+        return [item for item in files
+                if item["path"] == syllabus or item["path"].startswith(prefixes)]
+    # With no configured paths, match whole directory names, never substrings.
+    name = track.casefold()
+    return [item for item in files if name in item["path"].casefold().split("/")[:-1]]
+
+
 def cmd_syllabus(root, track):
     catalog = load_catalog(root)
     info = catalog.get("tracks", {}).get(track)
@@ -179,11 +198,11 @@ def matching_lines(text, tokens):
     return text.splitlines()
 
 
-def cmd_search(root, queries, limit=20):
+def cmd_search(root, queries, limit=20, *, track=None, kind=None):
     tokens = tokenize_queries(queries)
     if not tokens:
         raise ValueError("Empty search query")
-    all_files = scan_files(root)
+    all_files = search_files(root, track, kind)
     counts = bucket_counts(all_files)
     matches = []
     for item in all_files:
@@ -232,8 +251,8 @@ def main():
     parser.add_argument("command", choices=("status", "list", "syllabus", "search"))
     parser.add_argument("query", nargs="*", help="One or more search keywords (for search command)")
     parser.add_argument("--root", required=True, type=Path, help="Local knowledge base directory")
-    parser.add_argument("--track", help="Track ID (e.g., science)")
-    parser.add_argument("--kind", choices=BUCKETS, help="Filter by bucket")
+    parser.add_argument("--track", help="Track ID from catalog.json. Search uses exact syllabus and directory paths.")
+    parser.add_argument("--kind", choices=BUCKETS, help="Filter list/search by bucket")
     parser.add_argument("--limit", type=int, default=20, help="Max search results")
     args = parser.parse_intermixed_args()
 
@@ -252,7 +271,7 @@ def main():
         else:
             if not args.query:
                 parser.exit(2, "query is required for search command\n")
-            result = cmd_search(root, args.query, limit=args.limit)
+            result = cmd_search(root, args.query, limit=args.limit, track=args.track, kind=args.kind)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         parser.exit(1, f"Knowledge base lookup failed: {exc}\n")
