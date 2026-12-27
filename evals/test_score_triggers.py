@@ -21,6 +21,36 @@ PYTHON = [sys.executable, str(HERE / "score_triggers.py")]
 REFERENCE = HERE / "run-trigger-evals.ps1"
 
 
+def find_pwsh():
+    path = os.environ.get("PATH")
+    if os.name != "posix" or not os.environ.get("WSL_DISTRO_NAME") or not path:
+        return shutil.which("pwsh")
+
+    # Check disjoint sections of WSL's long cross-mount PATH in parallel.
+    # Consume them in order, without waiting for slow mounts after a hit.
+    from concurrent.futures import Future
+    from threading import Thread
+
+    def probe(section, result):
+        try:
+            result.set_result(shutil.which("pwsh", path=section))
+        except Exception as error:
+            result.set_exception(error)
+
+    directories = list(dict.fromkeys(d or os.curdir for d in path.split(os.pathsep)))
+    size = (len(directories) + 3) // 4
+    pending = []
+    for start in range(0, len(directories), size):
+        section = os.pathsep.join(directories[start:start + size])
+        result = Future()
+        pending.append(result)
+        Thread(target=probe, args=(section, result), daemon=True).start()
+    for result in pending:
+        match = result.result()
+        if match:
+            return match
+
+
 def run(*args, env=None):
     return subprocess.run(args, capture_output=True, encoding="utf-8", errors="replace", env=env)
 
@@ -130,8 +160,11 @@ class ScoreTests(unittest.TestCase):
         self.assertIn("printable ASCII", rejected.stderr)
         self.assertEqual(run_scorer("--validate-only", "--minimum-accuracy", "1").returncode, 2)
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is needed for the cross-check")
     def test_repository_and_threshold_match_powershell(self):
+        pwsh = find_pwsh()
+        if not pwsh:
+            self.skipTest("PowerShell 7 is needed for the cross-check")
+
         fixture = self.predictions.with_name("repository predictions.jsonl")
         cases = (HERE / "trigger-cases.jsonl").read_text(encoding="utf-8-sig").splitlines()
         self.write(fixture, *(dict(case_id=json.loads(line)["case_id"], predicted_skill=None)
@@ -150,7 +183,7 @@ class ScoreTests(unittest.TestCase):
         reference.write_text("\n" + json.dumps(rows), encoding="utf-16")
 
         # Run success first. A terminating threshold error would stop the PowerShell host.
-        original = run("pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", """
+        original = run(str(Path(pwsh).absolute()), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", """
             $ErrorActionPreference = 'Stop'
             & $env:SCORER -PredictionsPath $env:FIXTURE -MinimumAccuracy 0
             if ($LASTEXITCODE -ne 0) { exit 2 }
