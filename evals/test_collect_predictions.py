@@ -99,7 +99,7 @@ class CollectionTests(unittest.TestCase):
         ]
         if fail_fast:
             args.append("--fail-fast")
-        return args + ["--", sys.executable, str(self.adapter), mode]
+        return args + ["--", sys.executable, "-B", "-S", str(self.adapter), mode]
 
     def invoke(self, mode="normal", jobs=3, timeout=20, fail_fast=False, runner_timeout=35):
         command = [sys.executable, "-B", str(HERE / "collect_predictions.py"),
