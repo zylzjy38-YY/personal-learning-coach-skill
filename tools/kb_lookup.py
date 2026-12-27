@@ -162,11 +162,13 @@ def tokenize_queries(raw_queries):
     return tokens
 
 
-def sparse_lines(text, folded, token):
-    # Jump over unmatched lines without building a list for the whole document.
+def sparse_lines(text, offsets):
+    # Multiple terms in one line contribute to its score, but yield the line once.
     cursor = 0
     number = 1
-    while (hit := folded.find(token, cursor)) >= 0:
+    for hit in sorted(offsets):
+        if hit < cursor:
+            continue
         number += text.count("\n", cursor, hit)
         start = text.rfind("\n", 0, hit) + 1
         end = text.find("\n", hit)
@@ -186,10 +188,21 @@ def matching_lines(text, tokens):
             return ()
         # Only index the original text when case folding preserves offsets.
         # Keep splitlines for dense hits and non-LF line endings.
-        if (len(tokens) == 1 and (text.isascii() or text == folded)
-                and folded.count(tokens[0]) < 32
+        # Per-term scans pay off on many short lines, not long paragraphs.
+        sparse_candidate = len(tokens) == 1 or (
+            len(tokens) <= 8 and text.count("\n") >= max(256, len(text) // 64)
+        )
+        if (sparse_candidate and (text.isascii() or text == folded)
                 and not any(char in text for char in OTHER_LINE_BREAKS)):
-            return sparse_lines(text, folded, tokens[0])
+            offsets = []
+            for token in tokens:
+                start = 0
+                while (hit := folded.find(token, start)) >= 0:
+                    offsets.append(hit)
+                    if len(offsets) >= 32:
+                        return enumerate(text.splitlines(), 1)
+                    start = hit + len(token)
+            return sparse_lines(text, offsets)
     return enumerate(text.splitlines(), 1)
 
 
