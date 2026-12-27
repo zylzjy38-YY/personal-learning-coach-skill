@@ -137,9 +137,13 @@ class ScoreTests(unittest.TestCase):
         self.write(fixture, *(dict(case_id=json.loads(line)["case_id"], predicted_skill=None)
                               for line in reversed(cases) if line.strip()))
         skill = "computer-science-learning-coach"
-        self.write(self.cases, dict(self.case, expected_skill=skill), dict(self.case, case_id="B"))
+        self.write(self.cases, dict(self.case, expected_skill=skill),
+                   dict(self.case, case_id="B"), dict(self.case, case_id="C"))
         other = "mathematics-learning-coach"
-        rows = [dict(case_id="b", predicted_skill=other), dict(case_id="a", predicted_skill=skill)]
+        # IDs determine the pairing. Different cases may predict the same skill.
+        rows = [dict(case_id="b", predicted_skill=other),
+                dict(case_id="c", predicted_skill=skill),
+                dict(case_id="a", predicted_skill=skill)]
         self.write(self.predictions, *rows)
         # The reference reader also accepts a single array with a UTF-16 BOM.
         reference = self.predictions.with_suffix(".utf16")
@@ -171,10 +175,13 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(original.returncode, 1, original.stderr)
         self.assertEqual(result.returncode, 1, result.stderr)
         for output in (threshold, result.stdout):
-            self.assertIn("Accuracy: 1/2", output)
+            self.assertIn("Accuracy: 1/3", output)
             self.assertIn(f"{skill} -> {skill}: 1", output)
             self.assertIn(f"<none> -> {other}: 1", output)
-            self.assertRegex(output.split("Mismatches:")[1], rf"B\s+test\s+<none>\s+{other}")
+            self.assertIn(f"<none> -> {skill}: 1", output)
+            mismatches = output.split("Mismatches:")[1]
+            self.assertRegex(mismatches, rf"B\s+test\s+<none>\s+{other}")
+            self.assertRegex(mismatches, rf"C\s+test\s+<none>\s+{skill}")
 
 
 if __name__ == "__main__":
