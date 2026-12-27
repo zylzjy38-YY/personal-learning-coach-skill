@@ -35,12 +35,17 @@ def unique_fields(pairs):
 
 
 def rows(source, origin, required):
+    decoder = json.JSONDecoder(object_pairs_hook=unique_fields)
     for number, line in enumerate(source, 1):
         if not line.strip():
             continue
         location = f"{origin}:{number}"
         try:
-            row = json.loads(line, object_pairs_hook=unique_fields)
+            # Let loads produce its specific error for a BOM in the middle of a file.
+            if line.startswith("\ufeff"):
+                row = json.loads(line, object_pairs_hook=unique_fields)
+            else:
+                row = decoder.decode(line)
         except ValueError as exc:
             raise ValueError(f"{location}: {exc}") from exc
         if not isinstance(row, dict):
