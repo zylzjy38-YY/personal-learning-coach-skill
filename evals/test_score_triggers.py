@@ -207,6 +207,12 @@ class ScoreTests(unittest.TestCase):
 
         # Run success first. A terminating threshold error would stop the PowerShell host.
         original = run(str(Path(pwsh).absolute()), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", """
+            # Avoid slow source excerpts for the expected threshold failure.
+            $ErrorView = 'NormalView'
+            if ($env:WSL_DISTRO_NAME) {
+                # Skip automatic command discovery across Windows mounts.
+                Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility -ErrorAction Stop
+            }
             $ErrorActionPreference = 'Stop'
             & $env:SCORER -PredictionsPath $env:FIXTURE -MinimumAccuracy 0
             if ($LASTEXITCODE -ne 0) { exit 2 }
@@ -229,6 +235,7 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(summary(repository), summary(fast.stdout))
         result = self.score()
         self.assertEqual(original.returncode, 1, original.stderr)
+        self.assertIn("is below required", original.stderr)
         self.assertEqual(result.returncode, 1, result.stderr)
         for output in (threshold, result.stdout):
             self.assertIn("Accuracy: 1/3", output)
