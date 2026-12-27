@@ -48,6 +48,8 @@ class TrackPruningTests(unittest.TestCase):
         ])
         self.assertEqual(self.search(track, "textbooks"), ([], []))
         self.assertEqual(self.search(track, "syllabi"), ([paths[-1]], ["syllabi", "syllabi/t"]))
+        self.assertEqual(self.search({"syllabus": r"syllabi\t\syllabus.md"}),
+                         ([paths[-1]], ["syllabi", "syllabi/t"]))
         self.assertEqual(self.search({"past_papers_dir": "past-papers/T"}), ([], ["past-papers"]))
 
     def test_no_paths_still_searches_whole_directory_names(self):

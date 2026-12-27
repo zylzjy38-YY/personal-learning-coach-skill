@@ -151,7 +151,7 @@ def search_files(root, track, kind):
     if info is None:
         raise ValueError(f"Unknown track: {track}")
 
-    syllabus = info.get("syllabus")
+    syllabus = (info.get("syllabus") or "").replace("\\", "/")
     prefixes = tuple(info[key].replace("\\", "/").rstrip("/") + "/"
                      for key in ("past_papers_dir", "problem_banks_dir") if info.get(key))
     if syllabus or prefixes:
