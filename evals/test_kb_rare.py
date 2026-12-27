@@ -30,6 +30,12 @@ class SparseSearchTests(unittest.TestCase):
             {"line": 204, "text": "RARE"},
         ])
 
+    def test_sparse_terms_emit_each_matching_line_once_in_document_order(self):
+        text = "filler\n" * 300 + "Pear pear\nRare PEAR\n\nRARE"
+        self.assertEqual(list(kb.matching_lines(text, ["rare", "ear", "pear"])), [
+            (301, "Pear pear"), (302, "Rare PEAR"), (304, "RARE"),
+        ])
+
     def test_path_only_hit_and_multi_token_fallback(self):
         (self.papers / "Rare-topic.md").write_text("other\n", encoding="utf-8")
         (self.papers / "two.md").write_text(
@@ -59,14 +65,14 @@ class SparseSearchTests(unittest.TestCase):
 
     def test_unicode_separators_keep_splitlines_numbering(self):
         (self.papers / "split.md").write_text(
-            "before\u2028Rare\u2029rare\x85rare\n", encoding="utf-8"
+            "filler\n" * 300 + "before\u2028rare\u2029rare\x85rare\n", encoding="utf-8"
         )
         match, = kb.cmd_search(self.root, ["rare"])["matches"]
         self.assertEqual(match["score"], 6)
         self.assertEqual(match["snippets"], [
-            {"line": 2, "text": "Rare"},
-            {"line": 3, "text": "rare"},
-            {"line": 4, "text": "rare"},
+            {"line": 302, "text": "rare"},
+            {"line": 303, "text": "rare"},
+            {"line": 304, "text": "rare"},
         ])
 
     def test_ascii_control_separators_keep_splitlines_numbering(self):
