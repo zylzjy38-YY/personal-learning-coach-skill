@@ -3,6 +3,7 @@
 Standard library only; never modifies `.learning` or knowledge base files.
 """
 import argparse
+import heapq
 import json
 import os
 from pathlib import Path
@@ -210,14 +211,8 @@ def matching_lines(text, tokens):
     return text.splitlines()
 
 
-def cmd_search(root, queries, limit=20, *, track=None, kind=None):
-    tokens = tokenize_queries(queries)
-    if not tokens:
-        raise ValueError("Empty search query")
-    all_files = search_files(root, track, kind)
-    counts = bucket_counts(all_files)
-    matches = []
-    for item in all_files:
+def iter_search_matches(files, tokens):
+    for item in files:
         score = 0
         matched_tokens = set()
         snippets = []
@@ -241,20 +236,37 @@ def cmd_search(root, queries, limit=20, *, track=None, kind=None):
                         snippets.append({"line": idx, "text": line.strip()[:160]})
         if matched_tokens:
             score += len(matched_tokens) * 3
-            matches.append({
+            yield {
                 "score": score,
                 "matched_tokens": sorted(matched_tokens),
                 "bucket": item["bucket"],
                 "path": item["path"],
                 "abs_path": item["abs_path"],
                 "snippets": snippets,
-            })
-    matches.sort(key=lambda m: (-m["score"], m["path"]))
+            }
+
+
+def cmd_search(root, queries, limit=20, *, track=None, kind=None):
+    tokens = tokenize_queries(queries)
+    if not tokens:
+        raise ValueError("Empty search query")
+    files = search_files(root, track, kind)
+
+    def rank(match):
+        return -match["score"], match["path"]
+
+    # A heap saves space for a small prefix but adds overhead near a full sort.
+    if limit == 0:
+        matches = []
+    elif 0 < 2 * limit < len(files):
+        matches = heapq.nsmallest(limit, iter_search_matches(files, tokens), key=rank)
+    else:
+        matches = sorted(iter_search_matches(files, tokens), key=rank)[:limit]
     return {
         "knowledge_base": str(root),
         "queries": tokens,
-        "counts": counts,
-        "matches": matches[:limit],
+        "counts": bucket_counts(files),
+        "matches": matches,
     }
 
 
