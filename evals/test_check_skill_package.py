@@ -37,13 +37,14 @@ class PackageTests(unittest.TestCase):
         return output.getvalue()
 
     def test_repository(self):
-        self.assertIn("file pairs", self.run_check(ROOT, 0))
+        result = self.run_check(ROOT, 0)
+        self.assertRegex(result, r"file pairs, [1-9]\d* local references\.")
 
     def test_lists_both_directions_and_changed_bytes(self):
         root, public, plugin = self.make_fixture()
         (plugin / "extra.md").write_bytes(b"extra")
         (plugin / "mathematics-learning-coach/agents/openai.yaml").unlink()
-        (public / "computer-science-learning-coach/SKILL.md").write_bytes(b"changed")
+        (public / "computer-science-learning-coach/SKILL.md").write_bytes(b"modified")
         result = self.run_check(root, 1)
         self.assertIn("Only in plugin: extra.md", result)
         self.assertIn("Missing from plugin: mathematics-learning-coach/agents/openai.yaml", result)
@@ -52,15 +53,21 @@ class PackageTests(unittest.TestCase):
     def test_both_copies_missing_an_entry(self):
         root, public, plugin = self.make_fixture()
         for base in (public, plugin):
-            (base / "programming-language-learning-coach/SKILL.md").unlink()
-        self.assertIn("Missing required file: programming-language-learning-coach/SKILL.md", self.run_check(root, 1))
+            for entry in ("SKILL.md", "agents/openai.yaml"):
+                (base / "programming-language-learning-coach" / entry).unlink()
+        result = self.run_check(root, 1)
+        self.assertIn("Missing required file: programming-language-learning-coach/SKILL.md", result)
+        self.assertIn("Missing required file: programming-language-learning-coach/agents/openai.yaml", result)
 
     def test_matching_copies_with_broken_reference(self):
         root, public, plugin = self.make_fixture()
         for base in (public, plugin):
             path = base / "computer-science-learning-coach/SKILL.md"
-            path.write_bytes(b"[missing](./references/missing.md#section)")
-        self.assertIn("Broken reference", self.run_check(root, 1))
+            path.write_bytes(b"[broken](references/broken.md)\n[missing](./references/missing.md#section)\n")
+        result = self.run_check(root, 1)
+        self.assertIn("Broken reference in computer-science-learning-coach/SKILL.md: references/broken.md", result)
+        self.assertIn("Broken reference in computer-science-learning-coach/SKILL.md: references/missing.md", result)
+        self.assertEqual(result.count("Broken reference"), 2)
 
 
 if __name__ == "__main__":

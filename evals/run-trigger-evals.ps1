@@ -24,16 +24,31 @@ function Read-JsonLines {
         throw "JSONL file not found: $Path"
     }
 
-    $resolvedPath = Resolve-Path -LiteralPath $Path
+    # Preserve the outer array until we can check each record. Windows PowerShell
+    # already does this and has no -NoEnumerate switch.
+    $jsonOptions = @{}
+    if ($PSVersionTable.PSVersion.Major -ge 7) { $jsonOptions.NoEnumerate = $true }
+    $resolvedPath = (Resolve-Path -LiteralPath $Path).ProviderPath
     $lineNumber = 0
-    foreach ($line in [System.IO.File]::ReadLines($resolvedPath)) {
-        $lineNumber++
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        try {
-            foreach ($item in @(ConvertFrom-Json -InputObject $line)) { $item }
-        } catch {
-            throw "Invalid JSON at ${Path}:$lineNumber — $($_.Exception.Message)"
+    $reader = [System.IO.File]::OpenText($resolvedPath)
+    try {
+        while ($null -ne ($line = $reader.ReadLine())) {
+            $lineNumber++
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            try {
+                $decoded = ConvertFrom-Json -InputObject $line @jsonOptions
+                foreach ($item in @($decoded)) {
+                    if ($item -isnot [System.Management.Automation.PSCustomObject]) {
+                        throw 'Expected a JSON object or a flat array of objects.'
+                    }
+                    $item
+                }
+            } catch {
+                throw "Invalid JSON at ${Path}:$lineNumber — $($_.Exception.Message)"
+            }
         }
+    } finally {
+        $reader.Dispose()
     }
 }
 
@@ -77,6 +92,7 @@ if ($ValidateOnly) { exit 0 }
 if ([string]::IsNullOrWhiteSpace($PredictionsPath)) {
     throw 'Provide -PredictionsPath with actual target-model choices, or use -ValidateOnly for dataset validation only.'
 }
+
 $predictions = @(Read-JsonLines -Path $PredictionsPath)
 $predictionById = @{}
 foreach ($prediction in $predictions) {
@@ -98,7 +114,7 @@ $extra = @($predictionById.Keys | Where-Object { -not $caseById.ContainsKey($_) 
 if ($missing.Count -gt 0) { throw "Missing predictions: $($missing -join ', ')" }
 if ($extra.Count -gt 0) { throw "Unknown prediction case_ids: $($extra -join ', ')" }
 
-$results = foreach ($case in $cases) {
+$results = @(foreach ($case in $cases) {
     $caseId = [string]$case.case_id
     $expected = Normalize-Skill $case.expected_skill
     $predicted = $predictionById[$caseId]
@@ -109,7 +125,7 @@ $results = foreach ($case in $cases) {
         predicted = $predicted
         correct = ($expected -eq $predicted)
     }
-}
+})
 
 $correctCount = @($results | Where-Object correct).Count
 $accuracy = $correctCount / $results.Count

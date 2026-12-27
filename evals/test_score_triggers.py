@@ -1,6 +1,7 @@
 """Offline checks. The fixed null predictions here are fixtures, never model results."""
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -17,12 +18,41 @@ else:
 
 HERE = Path(__file__).resolve().parent
 PYTHON = [sys.executable, str(HERE / "score_triggers.py")]
-POWERSHELL = ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File",
-              str(HERE / "run-trigger-evals.ps1")]
+REFERENCE = HERE / "run-trigger-evals.ps1"
 
 
-def run(*args):
-    return subprocess.run(args, capture_output=True, encoding="utf-8", errors="replace")
+def find_pwsh():
+    path = os.environ.get("PATH")
+    if os.name != "posix" or not os.environ.get("WSL_DISTRO_NAME") or not path:
+        return shutil.which("pwsh")
+
+    # Check disjoint sections of WSL's long cross-mount PATH in parallel.
+    # Consume them in order, without waiting for slow mounts after a hit.
+    from concurrent.futures import Future
+    from threading import Thread
+
+    def probe(section, result):
+        try:
+            result.set_result(shutil.which("pwsh", path=section))
+        except Exception as error:
+            result.set_exception(error)
+
+    directories = list(dict.fromkeys(d or os.curdir for d in path.split(os.pathsep)))
+    size = (len(directories) + 3) // 4
+    pending = []
+    for start in range(0, len(directories), size):
+        section = os.pathsep.join(directories[start:start + size])
+        result = Future()
+        pending.append(result)
+        Thread(target=probe, args=(section, result), daemon=True).start()
+    for result in pending:
+        match = result.result()
+        if match:
+            return match
+
+
+def run(*args, env=None):
+    return subprocess.run(args, capture_output=True, encoding="utf-8", errors="replace", env=env)
 
 
 def run_scorer(*args):
@@ -124,45 +154,128 @@ class ScoreTests(unittest.TestCase):
         self.predictions.write_text('{"case_id":"A","predicted_skill":"bad","predicted_skill":null}')
         self.assertIn("duplicate JSON field", self.score().stderr)
         self.write(self.cases, dict(self.case, case_id="straße"))
-        self.write(self.predictions, dict(case_id="strasse", predicted_skill=None))
-        self.assertEqual(self.score().returncode, 2)
+        self.write(self.predictions, dict(case_id="straße", predicted_skill=None))
+        rejected = self.score()
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("printable ASCII", rejected.stderr)
         self.assertEqual(run_scorer("--validate-only", "--minimum-accuracy", "1").returncode, 2)
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is needed for the cross-check")
-    def test_threshold_failure_and_mismatches_match_powershell(self):
-        skill = "computer-science-learning-coach"
-        self.write(self.cases, dict(self.case, expected_skill=skill), dict(self.case, case_id="B"))
-        self.write(self.predictions, dict(case_id="b", predicted_skill=skill),
-                   dict(case_id="a", predicted_skill=skill))
-        # The reference reader also accepts a BOM and an array on a single line.
-        reference = self.predictions.with_suffix(".utf16")
-        rows = [json.loads(line) for line in self.predictions.read_text("utf-8-sig").splitlines() if line]
-        reference.write_text("\n" + json.dumps(rows), encoding="utf-16")
-        original = run(*POWERSHELL, "-CasesPath", self.cases, "-PredictionsPath", reference)
-        for result in (original, self.score()):
-            self.assertEqual(result.returncode, 1)
-            self.assertIn("Accuracy: 1/2", result.stdout)
-            self.assertIn(f"{skill} -> {skill}: 1", result.stdout)
-            self.assertIn(f"<none> -> {skill}: 1", result.stdout)
-            self.assertRegex(result.stdout.split("Mismatches:")[1], rf"B\s+test\s+<none>\s+{skill}")
+    def test_stream_bom_errors_match_json_loads_and_line_numbers(self):
+        for prefix in ("\ufeff", " \ufeff"):
+            line = prefix + '{"case_id":"B","predicted_skill":null}'
+            with self.subTest(prefix=prefix):
+                with self.assertRaises(ValueError) as original:
+                    json.loads(line, object_pairs_hook=score_triggers.unique_fields)
+                stream = io.StringIO('{"case_id":"A","predicted_skill":null}\n\n' + line)
+                with self.assertRaises(ValueError) as actual:
+                    list(score_triggers.rows(stream, "predictions.jsonl", ("case_id", "predicted_skill")))
+                self.assertEqual(str(actual.exception), f"predictions.jsonl:3: {original.exception}")
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is needed for the cross-check")
-    def test_repository_fixture_matches_powershell(self):
+    def test_stream_preserves_whitespace_header_bom_and_nested_duplicates(self):
+        self.predictions.write_text(
+            ' \t{"case_id":"A","predicted_skill":null,"meta":{"left":1,"right":2}} \t \n'
+            "\n"
+            " \t \n"
+            '{"case_id":"A","predicted_skill":null,"meta":{"left":1,"left":2}}\n',
+            encoding="utf-8-sig",
+        )
+        result = self.score()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("predictions.jsonl:4: duplicate JSON field", result.stderr)
+
+    def test_repository_and_threshold_match_powershell(self):
+        pwsh = find_pwsh()
+        if not pwsh:
+            self.skipTest("PowerShell 7 is needed for the cross-check")
+
+        fixture = self.predictions.with_name("repository predictions.jsonl")
         cases = (HERE / "trigger-cases.jsonl").read_text(encoding="utf-8-sig").splitlines()
-        self.write(self.predictions, *(dict(case_id=json.loads(line)["case_id"], predicted_skill=None)
-                                        for line in reversed(cases) if line.strip()))
-        original = run(*POWERSHELL, "-PredictionsPath", self.predictions, "-MinimumAccuracy", "0")
-        fast = run_scorer("--predictions-path", self.predictions, "--minimum-accuracy", "0")
-        for result in (original, fast):
-            self.assertEqual(result.returncode, 0, result.stderr)
+        self.write(fixture, *(dict(case_id=json.loads(line)["case_id"], predicted_skill=None)
+                              for line in reversed(cases) if line.strip()))
+        skill = "computer-science-learning-coach"
+        case_rows = [dict(self.case, expected_skill=skill),
+                     dict(self.case, case_id="B"), dict(self.case, case_id="C")]
+        self.write(self.cases, *case_rows)
+        other = "mathematics-learning-coach"
+        # IDs determine the pairing. Different cases may predict the same skill.
+        rows = [dict(case_id="b", predicted_skill=other),
+                dict(case_id="c", predicted_skill=skill),
+                dict(case_id="a", predicted_skill=skill)]
+        self.write(self.predictions, *rows)
+        # The reference reader also accepts a single array with a UTF-16 BOM.
+        reference = self.predictions.with_suffix(".utf16")
+        reference.write_text("\n" + json.dumps(rows), encoding="utf-16")
 
-        def summary(result):
+        # Neither a single nested array nor a mix of records and arrays is a flat row set.
+        nested_cases = self.cases.with_suffix(".nested")
+        nested_predictions = self.predictions.with_suffix(".nested")
+        self.write(nested_cases, [case_rows])
+        self.write(nested_predictions, [rows[0], rows[1:]])
+        invalid = self.predictions.with_suffix(".scalar")
+        self.write(invalid, False, *rows)
+        single = self.cases.with_suffix(".single")
+        self.write(single, [dict(self.case, predicted_skill=None)])
+        broken = self.predictions.with_suffix(".broken")
+        broken.write_text(json.dumps(rows[0]) + "\n\n{", encoding="utf-8")
+
+        # Keep all reader checks in the same host. The threshold error must run last.
+        original = run(str(Path(pwsh).absolute()), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", """
+            $ErrorActionPreference = 'Stop'
+            function Assert-Rejected($path, $line, [switch]$ValidateCases) {
+                try {
+                    if ($ValidateCases) {
+                        & $env:SCORER -CasesPath $path -ValidateOnly *> $null
+                    } else {
+                        & $env:SCORER -CasesPath $env:CASES -PredictionsPath $path -MinimumAccuracy 0 *> $null
+                    }
+                } catch {
+                    if (-not $_.Exception.Message.StartsWith("Invalid JSON at ${path}:$line ")) { throw }
+                    # The reader must be closed before control returns to the caller.
+                    [IO.File]::Open($path, 'Open', 'ReadWrite', 'None').Dispose()
+                    return
+                }
+                throw "Expected rejection at ${path}:$line"
+            }
+            Assert-Rejected $env:NESTED_PREDICTIONS 2
+            Assert-Rejected $env:NESTED_CASES 2 -ValidateCases
+            Assert-Rejected $env:INVALID 2
+            Assert-Rejected $env:BROKEN 3
+
+            $one = & $env:SCORER -CasesPath $env:SINGLE -PredictionsPath $env:SINGLE 6>&1
+            if ($LASTEXITCODE -ne 0 -or -not ($one -match 'Accuracy: 1/1 ')) { throw 'Single case failed' }
+            & $env:SCORER -PredictionsPath $env:FIXTURE -MinimumAccuracy 0
+            if ($LASTEXITCODE -ne 0) { exit 2 }
+            Write-Host '--- threshold ---'
+            & $env:SCORER -CasesPath $env:CASES -PredictionsPath $env:PREDICTIONS
+            exit $LASTEXITCODE
+        """, env=dict(os.environ, SCORER=str(REFERENCE), FIXTURE=str(fixture),
+                     CASES=str(self.cases), PREDICTIONS=str(reference), BROKEN=str(broken),
+                     NESTED_CASES=str(nested_cases), NESTED_PREDICTIONS=str(nested_predictions),
+                     INVALID=str(invalid), SINGLE=str(single)))
+        repository, marker, threshold = original.stdout.partition("--- threshold ---")
+        self.assertTrue(marker, original.stderr)
+        fast = run_scorer("--predictions-path", fixture, "--minimum-accuracy", "0")
+        self.assertEqual(fast.returncode, 0, fast.stderr)
+
+        def summary(output):
             # The percent format and table style depend on the PowerShell locale.
-            prefix = result.stdout.split("Mismatches:")[0]
+            prefix = output.split("Mismatches:")[0]
             return sorted(re.sub(r"^(Accuracy: \d+/\d+).*", r"\1", line.strip())
                           for line in prefix.splitlines() if line.strip())
 
-        self.assertEqual(summary(original), summary(fast))
+        self.assertEqual(summary(repository), summary(fast.stdout))
+        result = self.score()
+        self.assertEqual(original.returncode, 1, original.stderr)
+        self.assertIn("is below required", original.stderr)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        for output in (threshold, result.stdout):
+            self.assertIn("Accuracy: 1/3", output)
+            self.assertIn(f"{skill} -> {skill}: 1", output)
+            self.assertIn(f"<none> -> {other}: 1", output)
+            self.assertIn(f"<none> -> {skill}: 1", output)
+            mismatches = output.split("Mismatches:")[1]
+            self.assertRegex(mismatches, rf"B\s+test\s+<none>\s+{other}")
+            self.assertRegex(mismatches, rf"C\s+test\s+<none>\s+{skill}")
 
 
 if __name__ == "__main__":
