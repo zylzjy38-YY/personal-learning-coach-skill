@@ -1,10 +1,10 @@
 """Run the offline suite with PowerShell checks isolated from the main runner."""
 import argparse
-import shutil
+import os
 import subprocess
 import sys
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -18,10 +18,11 @@ def iter_cases(suite):
             yield item
 
 
-def run_reference(names):
-    # Separate interpreters isolate the scorer's stdout/stderr redirection.
-    return subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", *names],
-                          cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+def start_reference(names):
+    # Import tests from evals/ without changing how relative PATH entries resolve.
+    command = [sys.executable, "-B", str(Path(__file__).resolve()), "--run-reference", *names]
+    return subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            env=dict(os.environ, PYTHONIOENCODING="utf-8"), encoding="utf-8")
 
 
 def parse_args(argv=None):
@@ -35,9 +36,6 @@ def main(argv=None):
     suite = unittest.defaultTestLoader.discover(str(HERE))
     if not suite.countTestCases():
         raise SystemExit("No offline tests found.")
-    if not shutil.which("pwsh"):
-        return int(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
-
     local = unittest.TestSuite()
     deferred = unittest.TestSuite()
     references = []
@@ -54,14 +52,17 @@ def main(argv=None):
     print(f"Running {local_count} local and {len(references)} PowerShell tests.", flush=True)
     workers = args.reference_workers
     batches = [references[i::workers] for i in range(min(workers, len(references)))]
-    with ThreadPoolExecutor(max_workers=args.reference_workers) as pool:
-        futures = [pool.submit(run_reference, batch) for batch in batches]
-        passed = unittest.TextTestRunner(verbosity=2).run(local).wasSuccessful()
-        for future in futures:
-            result = future.result()
-            sys.stderr.buffer.write(result.stdout)
+    # Start children before local tests can patch the environment or subprocess.
+    with ExitStack() as stack:
+        children = [stack.enter_context(start_reference(batch)) for batch in batches]
+        passed = True
+        if local.countTestCases():
+            passed = unittest.TextTestRunner(verbosity=2).run(local).wasSuccessful()
+        for child in children:
+            output, _ = child.communicate()
+            sys.stderr.write(output)
             sys.stderr.flush()
-            if result.returncode:
+            if child.returncode:
                 passed = False
     if deferred.countTestCases() and not unittest.TextTestRunner(verbosity=2).run(deferred).wasSuccessful():
         passed = False
@@ -69,4 +70,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[1] == "--run-reference":
+        unittest.main(module=None, argv=[sys.argv[0], "-v", *sys.argv[2:]])
     raise SystemExit(main())

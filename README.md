@@ -98,9 +98,11 @@ Skill 也可以在请求与其 `description` 匹配时被隐式调用。显式�
 
 ### 运行离线回归测试
 
-在仓库根目录运行 `python -B -m unittest discover -s evals`。安装了 PowerShell 7 时，也可以运行 `python -B evals/run_parallel_tests.py`。默认把两项 PowerShell 对照放到同一个独立进程依次执行，同时运行普通测试。若套件包含预测采集测试，这组测试会等对照结束后再启动子进程，以降低内存峰值。内存充足时可加 `--reference-workers 2`，让两项对照和其他测试同时运行。任一组失败，整个命令都会失败。
+在仓库根目录运行 `python -B evals/run_parallel_tests.py`。普通测试和 PowerShell 对照同时运行，任一组失败都会让整个命令返回非零。想逐项调试或限制内存时，运行 `python -B -m unittest discover -s evals -v` 串行执行同一套测试。
 
-缺少 `pwsh` 时，两种方式都会串行运行并明确跳过 PowerShell 对照。离线回归只检查工具行为，真实路由准确率需要另行采集预测。
+对照测试在独立进程中按调用目录和 `PATH` 查找一次 `pwsh`，找到后用同一个 PowerShell 7 进程核对仓库样例和阈值失败。WSL 同时检查最多四个目录，仍按原顺序选择首个可执行文件。缺少 `pwsh` 时，两种入口都会明确跳过该项。离线回归只检查工具行为，真实路由准确率需要另行采集预测。
+
+默认只启动一个对照进程。如果套件包含预测采集测试，它们会在对照结束后运行，降低内存峰值。`--reference-workers 2` 允许并行运行最多两组对照且不推迟采集测试。当前只有一项对照，无需加此参数。
 
 ### 评测数据
 
