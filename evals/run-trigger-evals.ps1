@@ -1,14 +1,19 @@
 [CmdletBinding()]
 param(
-    [string]$CasesPath = (Join-Path $PSScriptRoot 'trigger-cases.jsonl'),
+    [string]$CasesPath,
     [string]$PredictionsPath,
     [switch]$ValidateOnly,
+    [switch]$StrictRecords,
     [ValidateRange(0.0, 1.0)]
     [double]$MinimumAccuracy = 1.0
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($CasesPath)) {
+    $CasesPath = Join-Path $PSScriptRoot 'trigger-cases.jsonl'
+}
 
 $allowedSkills = @(
     'mathematics-learning-coach',
@@ -18,7 +23,10 @@ $allowedSkills = @(
 )
 
 function Read-JsonLines {
-    param([Parameter(Mandatory)][string]$Path)
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [switch]$StrictRecords
+    )
 
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         throw "JSONL file not found: $Path"
@@ -31,8 +39,25 @@ function Read-JsonLines {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         try {
             # On Windows PowerShell, inlining the conversion would keep a row of objects nested.
-            $decoded = ConvertFrom-Json -InputObject $line
-            $items.AddRange(@($decoded))
+            $jsonOptions = @{}
+            if ($StrictRecords -and $PSVersionTable.PSVersion.Major -ge 7) {
+                $jsonOptions.NoEnumerate = $true
+            }
+            $decoded = ConvertFrom-Json -InputObject $line @jsonOptions
+            if ($StrictRecords) {
+                $decodedItems = @($decoded)
+                if ($null -eq $decoded -or $decodedItems.Count -eq 0) {
+                    throw 'Expected a JSON object or a flat array of objects.'
+                }
+                foreach ($item in $decodedItems) {
+                    if ($item -isnot [System.Management.Automation.PSCustomObject]) {
+                        throw 'Expected a JSON object or a flat array of objects.'
+                    }
+                    $items.Add($item)
+                }
+            } else {
+                $items.AddRange(@($decoded))
+            }
         } catch {
             throw "Invalid JSON at ${Path}:$lineNumber — $($_.Exception.Message)"
         }
@@ -51,7 +76,7 @@ function Normalize-Skill {
     return $text
 }
 
-$cases = @(Read-JsonLines -Path $CasesPath)
+$cases = @(Read-JsonLines -Path $CasesPath -StrictRecords:$StrictRecords)
 if ($cases.Count -eq 0) { throw 'Trigger case set is empty.' }
 
 $caseById = @{}
@@ -81,7 +106,7 @@ if ([string]::IsNullOrWhiteSpace($PredictionsPath)) {
     throw 'Provide -PredictionsPath with actual target-model choices, or use -ValidateOnly for dataset validation only.'
 }
 
-$predictions = @(Read-JsonLines -Path $PredictionsPath)
+$predictions = @(Read-JsonLines -Path $PredictionsPath -StrictRecords:$StrictRecords)
 $predictionById = @{}
 foreach ($prediction in $predictions) {
     $propertyNames = $prediction.PSObject.Properties.Name
@@ -102,7 +127,7 @@ $extra = @($predictionById.Keys | Where-Object { -not $caseById.ContainsKey($_) 
 if ($missing.Count -gt 0) { throw "Missing predictions: $($missing -join ', ')" }
 if ($extra.Count -gt 0) { throw "Unknown prediction case_ids: $($extra -join ', ')" }
 
-$results = foreach ($case in $cases) {
+$results = @(foreach ($case in $cases) {
     $caseId = [string]$case.case_id
     $expected = Normalize-Skill $case.expected_skill
     $predicted = $predictionById[$caseId]
@@ -113,7 +138,7 @@ $results = foreach ($case in $cases) {
         predicted = $predicted
         correct = ($expected -eq $predicted)
     }
-}
+})
 
 $correctCount = @($results | Where-Object correct).Count
 $accuracy = $correctCount / $results.Count

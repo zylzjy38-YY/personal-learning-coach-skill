@@ -133,10 +133,10 @@ python evals/score_triggers.py --predictions-path baseline.jsonl candidate.jsonl
 
 ### 用 PowerShell 验证和评分
 
-原入口继续支持 PowerShell 用户和需要读取带 BOM 的 UTF-16 数据的场景。先检查数据集结构。
+原入口继续支持 PowerShell 用户和需要读取带 BOM 的 UTF-16 数据的场景。默认模式保留既有输入兼容性。需要在读取阶段拒绝整行标量、空数组、嵌套数组以及数组中的非对象成员时，可加上 `-StrictRecords`。先检查数据集结构。
 
 ```powershell
-pwsh ./evals/run-trigger-evals.ps1 -ValidateOnly
+pwsh ./evals/run-trigger-evals.ps1 -StrictRecords -ValidateOnly
 ```
 
 真实触发评测需要由目标 Codex 或模型对每个 prompt 产生 predictions JSONL：

@@ -205,6 +205,19 @@ class ScoreTests(unittest.TestCase):
         reference = self.predictions.with_suffix(".utf16")
         reference.write_text("\n" + json.dumps(rows), encoding="utf-16")
 
+        nested = self.predictions.with_suffix(".nested")
+        nested.write_text(json.dumps([rows]) + "\n", encoding="utf-8-sig")
+        empty = self.predictions.with_suffix(".empty")
+        empty.write_text("[]\n", encoding="utf-8-sig")
+        null = self.predictions.with_suffix(".null")
+        null.write_text("null\n", encoding="utf-8-sig")
+        null_item = self.predictions.with_suffix(".null-item")
+        null_item.write_text("[null]\n", encoding="utf-8-sig")
+        mixed = self.predictions.with_suffix(".mixed")
+        mixed.write_text(json.dumps([rows[0], []]) + "\n", encoding="utf-8-sig")
+        scalar = self.predictions.with_suffix(".scalar")
+        scalar.write_text("false\n", encoding="utf-8-sig")
+
         # Run success first. A terminating threshold error would stop the PowerShell host.
         original = run(str(Path(pwsh).absolute()), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", """
             # Avoid slow source excerpts for the expected threshold failure.
@@ -214,13 +227,34 @@ class ScoreTests(unittest.TestCase):
                 Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility -ErrorAction Stop
             }
             $ErrorActionPreference = 'Stop'
+            function Assert-StrictRejected($path) {
+                try {
+                    & $env:SCORER -CasesPath $env:CASES -PredictionsPath $path -StrictRecords -MinimumAccuracy 0 *> $null
+                } catch {
+                    if (-not $_.Exception.Message.StartsWith("Invalid JSON at ${path}:1 ")) { throw }
+                    return
+                }
+                throw "Expected strict record rejection at ${path}"
+            }
+            Assert-StrictRejected $env:NESTED
+            Assert-StrictRejected $env:EMPTY
+            Assert-StrictRejected $env:NULL
+            Assert-StrictRejected $env:NULL_ITEM
+            Assert-StrictRejected $env:MIXED
+            Assert-StrictRejected $env:SCALAR
+            & $env:SCORER -StrictRecords -ValidateOnly *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Default PowerShell cases path failed under strict validation' }
+            & $env:SCORER -CasesPath $env:CASES -PredictionsPath $env:REFERENCE -StrictRecords -MinimumAccuracy 0 *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Strict flat-array input was rejected' }
             & $env:SCORER -PredictionsPath $env:FIXTURE -MinimumAccuracy 0
             if ($LASTEXITCODE -ne 0) { exit 2 }
             Write-Host '--- threshold ---'
             & $env:SCORER -CasesPath $env:CASES -PredictionsPath $env:PREDICTIONS
             exit $LASTEXITCODE
         """, env=dict(os.environ, SCORER=str(REFERENCE), FIXTURE=str(fixture),
-                     CASES=str(self.cases), PREDICTIONS=str(reference)))
+                     CASES=str(self.cases), PREDICTIONS=str(reference), NESTED=str(nested),
+                     REFERENCE=str(reference), EMPTY=str(empty), NULL=str(null),
+                     NULL_ITEM=str(null_item), MIXED=str(mixed), SCALAR=str(scalar)))
         repository, marker, threshold = original.stdout.partition("--- threshold ---")
         self.assertTrue(marker, original.stderr)
         fast = run_scorer("--predictions-path", fixture, "--minimum-accuracy", "0")
