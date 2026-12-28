@@ -133,7 +133,11 @@ python evals/score_triggers.py --predictions-path baseline.jsonl candidate.jsonl
 
 ### 用 PowerShell 验证和评分
 
-原入口继续支持 PowerShell 用户和需要读取带 BOM 的 UTF-16 数据的场景。默认模式保留既有输入兼容性。需要在读取阶段拒绝整行标量、空数组、嵌套数组以及数组中的非对象成员时，可加上 `-StrictRecords`。先检查数据集结构。
+省略 `-CasesPath` 时使用仓库自带的用例。默认读取方式保留原有输入兼容性，读完文件即释放句柄，随后解析内容。
+
+输入应为文件系统路径。需要检查每一行的记录类型时，在校验和评分两步都加上 `-StrictRecords`。该模式逐行读取，跳过空白行，接受单个对象或非空的单层对象数组，支持带 BOM 的 UTF-16。对象字段可以为 `null`。遇到 PowerShell 无法解析的 JSON、整行标量、整行 `null`、空数组或数组中的非对象成员，会报告文件名和实际行号。逐行解析期间文件保持打开，读完或报错时立即关闭。后续评分仍在内存中保留解析后的记录。
+
+先检查数据集结构。
 
 ```powershell
 pwsh ./evals/run-trigger-evals.ps1 -StrictRecords -ValidateOnly
@@ -149,7 +153,7 @@ pwsh ./evals/run-trigger-evals.ps1 -StrictRecords -ValidateOnly
 然后评分：
 
 ```powershell
-pwsh ./evals/run-trigger-evals.ps1 -PredictionsPath ./predictions.jsonl -MinimumAccuracy 0.95
+pwsh ./evals/run-trigger-evals.ps1 -StrictRecords -PredictionsPath ./predictions.jsonl -MinimumAccuracy 0.95
 ```
 
 `-ValidateOnly` 只能证明数据集格式正确，不能证明模型路由正确。OpenAI 提供通用 [Evals API](https://developers.openai.com/api/reference/java/resources/evals/methods/create) 来运行模型评测，但当前官方 Skills API 文档没有给出直接返回 Codex 本地 Skill 触发选择的专用评测端点；因此必须从实际目标环境采集选择结果，不能用期望标签替代预测。

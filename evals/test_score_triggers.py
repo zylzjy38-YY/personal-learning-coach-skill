@@ -205,56 +205,84 @@ class ScoreTests(unittest.TestCase):
         reference = self.predictions.with_suffix(".utf16")
         reference.write_text("\n" + json.dumps(rows), encoding="utf-16")
 
-        nested = self.predictions.with_suffix(".nested")
-        nested.write_text(json.dumps([rows]) + "\n", encoding="utf-8-sig")
-        empty = self.predictions.with_suffix(".empty")
-        empty.write_text("[]\n", encoding="utf-8-sig")
-        null = self.predictions.with_suffix(".null")
-        null.write_text("null\n", encoding="utf-8-sig")
-        null_item = self.predictions.with_suffix(".null-item")
-        null_item.write_text("[null]\n", encoding="utf-8-sig")
+        single = self.cases.with_suffix(".single")
+        # A valid ID may also be the name of a PowerShell hashtable property.
+        one = dict(self.case, case_id="Keys", predicted_skill=None)
+        single.write_text(json.dumps([one]), encoding="utf-16")
+        nested = self.cases.with_suffix(".nested")
+        self.write(nested, [[self.case]])
         mixed = self.predictions.with_suffix(".mixed")
-        mixed.write_text(json.dumps([rows[0], []]) + "\n", encoding="utf-8-sig")
-        scalar = self.predictions.with_suffix(".scalar")
-        scalar.write_text("false\n", encoding="utf-8-sig")
+        self.write(mixed, [rows[0], rows[1:]])
+        legacy = self.cases.with_suffix(".legacy")
+        self.write(legacy, [], [one])
+        invalid = self.predictions.with_suffix(".invalid")
 
-        # Run success first. A terminating threshold error would stop the PowerShell host.
-        original = run(str(Path(pwsh).absolute()), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", """
-            # Avoid slow source excerpts for the expected threshold failure.
+        # Exercise both readers in the same host. The threshold error must run last.
+        original = run(str(Path(pwsh).absolute()), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", r"""
             $ErrorView = 'NormalView'
             if ($env:WSL_DISTRO_NAME) {
                 # Skip automatic command discovery across Windows mounts.
                 Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility -ErrorAction Stop
             }
             $ErrorActionPreference = 'Stop'
-            function Assert-StrictRejected($path) {
+            function Assert-Rejected($path, $line, [switch]$Prediction) {
                 try {
-                    & $env:SCORER -CasesPath $env:CASES -PredictionsPath $path -StrictRecords -MinimumAccuracy 0 *> $null
+                    if ($Prediction) {
+                        & $env:SCORER -CasesPath $env:SINGLE -PredictionsPath $path -StrictRecords *> $null
+                    } else {
+                        & $env:SCORER -CasesPath $path -ValidateOnly -StrictRecords *> $null
+                    }
                 } catch {
-                    if (-not $_.Exception.Message.StartsWith("Invalid JSON at ${path}:1 ")) { throw }
+                    if (-not $_.Exception.Message.StartsWith("Invalid JSON at $($path):$line ")) { throw }
+                    [IO.File]::Open($path, 'Open', 'ReadWrite', 'None').Dispose()
                     return
                 }
-                throw "Expected strict record rejection at ${path}"
+                throw "Expected strict rejection at $($path):$line"
             }
-            Assert-StrictRejected $env:NESTED
-            Assert-StrictRejected $env:EMPTY
-            Assert-StrictRejected $env:NULL
-            Assert-StrictRejected $env:NULL_ITEM
-            Assert-StrictRejected $env:MIXED
-            Assert-StrictRejected $env:SCALAR
-            & $env:SCORER -StrictRecords -ValidateOnly *> $null
-            if ($LASTEXITCODE -ne 0) { throw 'Default PowerShell cases path failed under strict validation' }
-            & $env:SCORER -CasesPath $env:CASES -PredictionsPath $env:REFERENCE -StrictRecords -MinimumAccuracy 0 *> $null
-            if ($LASTEXITCODE -ne 0) { throw 'Strict flat-array input was rejected' }
+            try {
+                & $env:SCORER -CasesPath '' -ValidateOnly *> $null
+                throw 'Empty path selected the default cases'
+            } catch [System.Management.Automation.ParameterBindingException] {
+                if ($_.Exception.ParameterName -ne 'Path') { throw }
+            }
+            try {
+                & $env:SCORER -CasesPath 'Env:SCORER' -ValidateOnly *> $null
+                throw 'An environment variable was used as a filename'
+            } catch {
+                if ($_.Exception.Message -ne 'Not a filesystem path: Env:SCORER') { throw }
+            }
+            $one = & $env:SCORER $env:LEGACY $env:SINGLE 1 6>&1
+            if ($LASTEXITCODE -ne 0 -or -not ($one -match 'Accuracy: 1/1 ')) { throw 'Single case failed' }
+            $strict = & $env:SCORER $env:SINGLE $env:SINGLE -StrictRecords 6>&1
+            if ($LASTEXITCODE -ne 0 -or -not ($strict -match 'Accuracy: 1/1 ')) { throw 'Strict UTF-16 array failed' }
+            [IO.File]::Open($env:SINGLE, 'Open', 'ReadWrite', 'None').Dispose()
+            Assert-Rejected $env:LEGACY 2
+            Assert-Rejected $env:NESTED 2
+            foreach ($bad in 'null', 'false', '[null]') {
+                [IO.File]::WriteAllText($env:INVALID, "`n$bad")
+                Assert-Rejected $env:INVALID 2
+            }
+            [IO.File]::WriteAllText($env:INVALID, "`nfalse")
+            Assert-Rejected $env:INVALID 2 -Prediction
+            Assert-Rejected $env:MIXED 2 -Prediction
+            [IO.File]::WriteAllText($env:INVALID, '[{}]' + "`n`n{")
+            Assert-Rejected $env:INVALID 3 -Prediction
             & $env:SCORER -PredictionsPath $env:FIXTURE -MinimumAccuracy 0
             if ($LASTEXITCODE -ne 0) { exit 2 }
             Write-Host '--- threshold ---'
-            & $env:SCORER -CasesPath $env:CASES -PredictionsPath $env:PREDICTIONS
-            exit $LASTEXITCODE
+            # Skip formatting the expected terminating error. Propagate ordinary exits unchanged.
+            try {
+                & $env:SCORER -CasesPath $env:CASES -PredictionsPath $env:PREDICTIONS
+                exit $LASTEXITCODE
+            } catch {
+                if ($_.Exception -isnot [Microsoft.PowerShell.Commands.WriteErrorException]) { throw }
+                [Console]::Error.WriteLine($_.Exception.Message)
+                exit 1
+            }
         """, env=dict(os.environ, SCORER=str(REFERENCE), FIXTURE=str(fixture),
-                     CASES=str(self.cases), PREDICTIONS=str(reference), NESTED=str(nested),
-                     REFERENCE=str(reference), EMPTY=str(empty), NULL=str(null),
-                     NULL_ITEM=str(null_item), MIXED=str(mixed), SCALAR=str(scalar)))
+                     CASES=str(self.cases), PREDICTIONS=str(reference), SINGLE=str(single),
+                     LEGACY=str(legacy), INVALID=str(invalid), NESTED=str(nested),
+                     MIXED=str(mixed)))
         repository, marker, threshold = original.stdout.partition("--- threshold ---")
         self.assertTrue(marker, original.stderr)
         fast = run_scorer("--predictions-path", fixture, "--minimum-accuracy", "0")
@@ -277,8 +305,7 @@ class ScoreTests(unittest.TestCase):
             self.assertIn(f"<none> -> {other}: 1", output)
             self.assertIn(f"<none> -> {skill}: 1", output)
             mismatches = output.split("Mismatches:")[1]
-            self.assertRegex(mismatches, rf"B\s+test\s+<none>\s+{other}")
-            self.assertRegex(mismatches, rf"C\s+test\s+<none>\s+{skill}")
+            self.assertRegex(mismatches, rf"(?s)B\s+test\s+<none>\s+{other}.*C\s+test\s+<none>\s+{skill}")
 
 
 if __name__ == "__main__":
