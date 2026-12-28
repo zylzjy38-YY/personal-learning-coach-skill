@@ -11,6 +11,23 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# On WSL a general command search can scan every Windows mount in PATH.
+# Resolve just the cmdlets for a standalone, profile-free file invocation.
+if ($env:WSL_DISTRO_NAME -and $PSVersionTable.PSVersion.Major -ge 7 -and $IsLinux -and
+    $MyInvocation.ScriptLineNumber -eq 0) {
+    $startup = [Environment]::GetCommandLineArgs()
+    $fileIndex = [Array]::IndexOf($startup, '-File')
+    if ($fileIndex -gt 1 -and $fileIndex + 1 -lt $startup.Length) {
+        $options = $startup[1..($fileIndex - 1)]
+        $otherOptions = $options -notmatch '^-(NoProfile|NoLogo|NonInteractive)$'
+        if (-not $otherOptions -and $options -contains '-NoProfile' -and
+            [IO.Path]::GetFullPath($startup[$fileIndex + 1]) -ceq $PSCommandPath) {
+            $null = $ExecutionContext.InvokeCommand.GetCommand('Test-Path', 'Cmdlet')
+            $null = $ExecutionContext.InvokeCommand.GetCommand('ConvertFrom-Json', 'Cmdlet')
+        }
+    }
+}
+
 if (-not $PSBoundParameters.ContainsKey('CasesPath')) {
     $CasesPath = Join-Path $PSScriptRoot 'trigger-cases.jsonl'
 }

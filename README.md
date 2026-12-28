@@ -137,6 +137,8 @@ python evals/score_triggers.py --predictions-path baseline.jsonl candidate.jsonl
 
 输入应为文件系统路径。需要检查每一行的记录类型时，在校验和评分两步都加上 `-StrictRecords`。该模式逐行读取，跳过空白行，接受单个对象或非空的单层对象数组，支持带 BOM 的 UTF-16。对象字段可以为 `null`。遇到 PowerShell 无法解析的 JSON、整行标量、整行 `null`、空数组或数组中的非对象成员，会报告文件名和实际行号。逐行解析期间文件保持打开，读完或报错时立即关闭。后续评分仍在内存中保留解析后的记录。
 
+在 WSL 中，可用 `pwsh -NoProfile -File ./evals/run-trigger-evals.ps1 -ValidateOnly` 启动独立进程。脚本会先查找所需的 PowerShell 命令，减少对 Windows 挂载目录的扫描。已有会话中的调用仍按原方式查找命令。
+
 先检查数据集结构。
 
 ```powershell
