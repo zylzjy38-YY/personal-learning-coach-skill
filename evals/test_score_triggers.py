@@ -122,6 +122,38 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.count("Accuracy: 1/1"), 2)
 
+    def test_mismatch_limit_only_changes_detail_rows_per_file(self):
+        skill = "mathematics-learning-coach"
+        self.write(self.cases, self.case, dict(self.case, case_id="B"))
+        self.write(self.predictions, dict(case_id="B", predicted_skill=skill),
+                   dict(case_id="A", predicted_skill=skill))
+        full = self.score()
+        self.assertEqual(full.returncode, 1)
+        self.assertEqual(self.score("--show-mismatches", "2").stdout, full.stdout)
+        header = "case_id\tcategory\texpected\tpredicted\n"
+        prefix, details = full.stdout.split(header)
+        first = f"A\ttest\t<none>\t{skill}\n"
+        self.assertEqual(details, first + f"B\ttest\t<none>\t{skill}\n")
+        for limit, kept in ((0, ""), (1, first)):
+            with self.subTest(limit=limit):
+                result = self.score("--show-mismatches", str(limit), "--m", "0.1")
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, prefix + header + kept +
+                                 f"... {2-limit} of 2 mismatch rows omitted.\n")
+        other = self.predictions.with_name("another.jsonl")
+        self.write(other, dict(case_id="A", predicted_skill=None),
+                   dict(case_id="B", predicted_skill=skill))
+        both = self.score(other, "--show-mismatches", "1")
+        self.assertEqual(both.stdout.count("omitted."), 1)
+        self.assertIn("Accuracy: 1/2", both.stdout)
+        self.assertIn(f"B\ttest\t<none>\t{skill}", both.stdout)
+
+    def test_mismatch_limit_requires_scoring_and_a_nonnegative_count(self):
+        self.assertEqual(self.score("--show-mismatches", "0").stdout, self.score().stdout)
+        for invalid in ("-1", "1.5", "1_0"):
+            self.assertEqual(self.score("--show-mismatches", invalid).returncode, 2)
+        self.assertEqual(run_scorer("--validate-only", "--show-mismatches", "0").returncode, 2)
+
     def test_threshold_uses_unrounded_accuracy(self):
         self.write(self.cases, self.case, dict(self.case, case_id="B", expected_skill="mathematics-learning-coach"))
         self.write(self.predictions, dict(case_id="b", predicted_skill=""), dict(case_id="A", predicted_skill=None))
