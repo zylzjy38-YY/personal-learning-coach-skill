@@ -156,4 +156,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # Unencodable categories or paths must not change scoring exit codes on strict pipes.
+    if sys.stdout.errors in {"strict", "surrogateescape"}:
+        sys.stdout.reconfigure(errors="backslashreplace")
     raise SystemExit(main())

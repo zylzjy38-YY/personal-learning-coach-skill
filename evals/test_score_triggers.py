@@ -88,10 +88,22 @@ class ScoreTests(unittest.TestCase):
         return run_scorer(*arguments)
 
     def test_single_case_bom_blanks_and_aliases(self):
-        result = self.score(cli=True)
+        self.write(self.cases, dict(self.case, category="中文分类"))
+        first = self.predictions.with_name("café 预测结果一.jsonl")
+        second = self.predictions.with_name("预测结果二.jsonl")
+        self.write(first, dict(case_id="a", predicted_skill=" None "))
+        self.write(second, dict(case_id="A", predicted_skill=None))
+        result = subprocess.run(
+            [*PYTHON, "--cases-path", self.cases, "--predictions-path", first, second],
+            capture_output=True, encoding="cp1252", env=dict(os.environ, PYTHONIOENCODING="cp1252"),
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Accuracy: 1/1", result.stdout)
+        self.assertEqual(result.stdout.count("Accuracy: 1/1"), 2)
         self.assertIn("<none> -> <none>: 1", result.stdout)
+        self.assertIn(r"  \u4e2d\u6587\u5206\u7c7b: 1", result.stdout)
+        for path in (first, second):
+            escaped = str(path).encode("cp1252", "backslashreplace").decode("cp1252")
+            self.assertIn(f"Predictions: {escaped}", result.stdout)
 
     def test_multi_file_checks_every_threshold_independently(self):
         wrong = self.predictions.with_name("wrong answer.jsonl")

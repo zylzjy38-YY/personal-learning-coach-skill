@@ -131,6 +131,13 @@ python evals/score_triggers.py --predictions-path baseline.jsonl candidate.jsonl
 
 默认准确率门槛为 100%。退出码 0 表示当前模式通过，1 表示未达到门槛，2 表示参数或数据错误。`--validate-only` 只检查用例。可用 `python evals/test_score_triggers.py` 运行离线测试，安装了 PowerShell 7 时还会对照两个入口的结果。
 
+严格编码的管道遇到无法表示的字符时，命令行会采用反斜杠转义，例如 `中` 输出为 `\u4e2d`。原有编码保持不变，`strict` 和 `surrogateescape` 以外的输出策略沿用原设置。要让管道直接输出中文，可在 PowerShell 中指定 UTF-8。
+
+```powershell
+$env:PYTHONIOENCODING = "utf-8"
+python evals/score_triggers.py --validate-only
+```
+
 ### 用 PowerShell 验证和评分
 
 省略 `-CasesPath` 时使用仓库自带的用例。默认读取方式保留原有输入兼容性，读完文件即释放句柄，随后解析内容。
