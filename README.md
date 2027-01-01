@@ -38,6 +38,16 @@ skills/
 
 提交技能改动前，用 Python 3.9 及以上版本运行 `python evals/check_skill_package.py`。命令一次检查两个目录的相对路径、文件字节、三个教练的入口和界面元数据文件是否齐全，以及入口中形如 `[名称](references/file.md)` 的本地链接是否指向已有文件。检查只读，遇到差异会列出路径并返回非零退出码。它不读取个人学习进度，也不调用模型。
 
+如果从 WSL 的 `/mnt/c` 或 `/mnt/d` 检查 Windows 上的仓库比较慢，可以在 Windows 终端进入同一仓库根目录，用 Windows Python 3.9 或更高版本执行检查，减少跨文件系统读写。
+
+```powershell
+python -B -X utf8 evals/check_skill_package.py
+```
+
+WSL 能直接运行 Windows 程序时，也可在该挂载目录运行 `python.exe -B -X utf8 evals/check_skill_package.py`。若出现 `Exec format error`，请用上面的 Windows 终端命令。
+
+仓库位于 Linux 文件系统时，使用 `python3 -B evals/check_skill_package.py`。Windows 和 Linux 对文件名大小写、符号链接的处理可能有差异，验证 Linux 行为时请保留这一步。
+
 可用 `python evals/test_check_skill_package.py` 运行离线回归测试。
 
 ## 安装到 Codex
