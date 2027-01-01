@@ -69,6 +69,56 @@ class PackageTests(unittest.TestCase):
         self.assertIn("Broken reference in computer-science-learning-coach/SKILL.md: references/missing.md", result)
         self.assertEqual(result.count("Broken reference"), 2)
 
+    def test_link_parsing_handles_bom_fragments_and_preserves_order(self):
+        root, public, plugin = self.make_fixture()
+        for base in (public, plugin):
+            reference = base / "mathematics-learning-coach/references/present.md"
+            reference.parent.mkdir(parents=True, exist_ok=True)
+            reference.write_bytes(b"present")
+            path = base / "mathematics-learning-coach/SKILL.md"
+            path.write_bytes(
+                b"\xef\xbb\xbf"
+                b"[valid](references/present.md#fragment)\n"
+                b"[broken-first](references/missing-first.md#fragment)\n"
+                b"[broken-second](./references/missing-second.md)\n"
+                b"[unclosed](references/missing-unclosed.md#fragment\n"
+            )
+        result = self.run_check(root, 1)
+        first = "Broken reference in mathematics-learning-coach/SKILL.md: references/missing-first.md"
+        second = "Broken reference in mathematics-learning-coach/SKILL.md: references/missing-second.md"
+        self.assertEqual(result, f"{first}\n{second}\n")
+
+    def test_complete_links_are_counted_and_incomplete_tail_is_ignored(self):
+        root, public, plugin = self.make_fixture()
+        for base in (public, plugin):
+            reference = base / "mathematics-learning-coach/references/present.md"
+            reference.parent.mkdir(parents=True, exist_ok=True)
+            reference.write_bytes(b"present")
+            path = base / "mathematics-learning-coach/SKILL.md"
+            path.write_bytes(
+                b"\xef\xbb\xbf"
+                b"[valid](references/present.md#fragment)\n"
+                b"[valid-plain](./references/present.md)\n"
+                b"[non-matching](notes/missing.md)\n"
+                b"[unclosed](references/missing-unclosed.md#fragment\n"
+            )
+        result = self.run_check(root, 0)
+        self.assertEqual(result, "Checked 3 skills, 7 file pairs, 2 local references.\n")
+
+    def test_links_without_any_closing_parenthesis_are_ignored(self):
+        root, public, plugin = self.make_fixture()
+        for base in (public, plugin):
+            path = base / "programming-language-learning-coach/SKILL.md"
+            path.write_bytes(
+                b"\xef\xbb\xbf"
+                b"[matching shape](references/missing.md#fragment\n"
+                b"[non-matching shape](notes/missing.md#fragment\n"
+                b"[plain references/missing.md#fragment\n"
+            )
+        result = self.run_check(root, 0)
+        self.assertIn("Checked 3 skills, 6 file pairs, 0 local references.", result)
+        self.assertNotIn("Broken reference", result)
+
 
 if __name__ == "__main__":
     unittest.main()
