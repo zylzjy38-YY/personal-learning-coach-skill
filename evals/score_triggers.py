@@ -61,7 +61,7 @@ def rows(source, origin, required):
         yield case_id.lower(), row, location
 
 
-def load_cases(path):
+def load_cases(path, *, keep_prompts=True):
     cases = {}
     fields = ("case_id", "prompt", "expected_skill", "category")
     with path.open(encoding="utf-8-sig") as source:
@@ -73,7 +73,8 @@ def load_cases(path):
             if not isinstance(row["category"], str):
                 raise ValueError(f"{location}: invalid category")
             expected = skill(row["expected_skill"], location)
-            cases[key] = Case(row["case_id"], row["category"], row["prompt"], expected)
+            prompt = row["prompt"] if keep_prompts else None
+            cases[key] = Case(row["case_id"], row["category"], prompt, expected)
     if not cases:
         raise ValueError("Trigger case set is empty.")
     return cases
@@ -136,7 +137,7 @@ def main(argv=None):
     if not 0 <= minimum <= 1:
         parser.error("--minimum-accuracy must be between 0 and 1")
     try:
-        cases = load_cases(args.cases_path)
+        cases = load_cases(args.cases_path, keep_prompts=False)
         print(f"Validated {len(cases)} trigger cases.")
         categories = Counter(case.category for case in cases.values())
         for category, count in sorted(categories.items()):
