@@ -1,4 +1,5 @@
 """Compare the public skill tree with the packaged copy and check local references."""
+import os
 import re
 import sys
 from pathlib import Path
@@ -11,7 +12,23 @@ REQUIRED_SKILLS = {
 
 
 def inventory(root):
-    return {path.relative_to(root).as_posix(): path for path in root.rglob("*") if path.is_file()}
+    if not root.is_dir():
+        return {}
+
+    files = {}
+    stack = [(root, "")]
+    while stack:
+        directory, prefix = stack.pop()
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        stack.append((directory / entry.name, f"{prefix}{entry.name}/"))
+                    elif entry.is_file():
+                        files[f"{prefix}{entry.name}"] = directory / entry.name
+        except PermissionError:
+            continue
+    return files
 
 
 def check(root):
